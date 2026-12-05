@@ -76,6 +76,18 @@
 ---   of a project given by name, and leave the UI where it is.
 --- - `:HueyProjectQuit` - stop this server and move to the next running one,
 ---   or quit when there is none. See |HueyProjects.quit()|.
+--- - `:HueyProjectRemove <project>` - drop a project from the list, stopping
+---   its servers. Nothing on disk is touched. See |HueyProjects.remove()|.
+--- - `:HueyProjectAddWorkspace[!] <label>` - create a workspace (see
+---   |HueyProjects.add_workspace()|). With `!`, move the UI to it.
+--- - `:HueyProjectRemoveWorkspace <label>` - stop a workspace's server, then
+---   forget it and delete its folder. See |HueyProjects.remove_workspace()|.
+--- - `:HueyProjectVcs [label]` - show jjui (jj) or lazygit (git) in a
+---   workspace, the current one by default, and move the UI there. See
+---   |HueyProjects.open_vcs_ui()|.
+---
+--- The two workspace commands also take a bare workspace name, for one in the
+--- current project: `:HueyProjectAddWorkspace login`.
 ---
 --- # Mappings ~
 ---
@@ -84,6 +96,7 @@
 ---   vim.keymap.set('n', '<Leader>pa', function() HueyProjects.pick_add() end, { desc = 'Add project' })
 ---   vim.keymap.set('n', '<Leader>fw', function() HueyProjects.pick() end, { desc = 'Workspaces' })
 ---   vim.keymap.set('n', '<Leader>wq', function() HueyProjects.quit() end, { desc = 'Quit workspace' })
+---   vim.keymap.set('n', '<Leader>gv', '<Cmd>HueyProjectVcs<CR>', { desc = 'jjui / lazygit' })
 --- <
 --- # Limitations ~
 ---
@@ -623,15 +636,7 @@ H.create_commands = function()
 
   command('HueyProjectConnect', function(o) HueyProjects.connect(H.parse_label(o.args)) end, {
     nargs = 1,
-    complete = function()
-      local out = {}
-      for _, p in ipairs(HueyProjects.list()) do
-        for _, w in ipairs(HueyProjects.workspaces(p.name) or { { name = 'default' } }) do
-          out[#out + 1] = HueyProjects.label(p.name, w.name)
-        end
-      end
-      return out
-    end,
+    complete = H.complete_labels,
     desc = 'Move the UI to a workspace, starting its server if needed',
   })
 
@@ -653,6 +658,65 @@ H.create_commands = function()
 
   command('HueyProjectQuit', function() HueyProjects.quit() end, {
     desc = 'Stop this server, moving the UI to the next running one',
+  })
+
+  command('HueyProjectRemove', function(o)
+    if HueyProjects.remove(o.args) then H.notify(("removed '%s'"):format(o.args)) end
+  end, {
+    nargs = 1,
+    complete = function() return vim.tbl_map(function(p) return p.name end, HueyProjects.list()) end,
+    desc = 'Drop a project from the list, stopping its servers',
+  })
+
+  command('HueyProjectAddWorkspace', function(o)
+    local name, ws = H.parse_ws_arg(o.args)
+    if not name then return end
+    if not HueyProjects.add_workspace(name, ws) then return end
+    if o.bang then return HueyProjects.connect(name, ws) end
+    H.notify(('created %s'):format(HueyProjects.label(name, ws)))
+  end, {
+    nargs = 1,
+    bang = true,
+    complete = function()
+      return vim.tbl_map(function(p) return p.name .. '/' end, HueyProjects.list())
+    end,
+    desc = 'Create a workspace; with ! move the UI to it',
+  })
+
+  command('HueyProjectRemoveWorkspace', function(o)
+    local name, ws = H.parse_ws_arg(o.args)
+    if not name then return end
+    if HueyProjects.remove_workspace(name, ws) then
+      H.notify(('removed %s'):format(HueyProjects.label(name, ws)))
+    end
+  end, {
+    nargs = 1,
+    complete = function()
+      local out = {}
+      for _, p in ipairs(HueyProjects.list()) do
+        for _, w in ipairs(HueyProjects.workspaces(p.name) or {}) do
+          if w.name ~= 'default' then out[#out + 1] = HueyProjects.label(p.name, w.name) end
+        end
+      end
+      return out
+    end,
+    desc = 'Delete a workspace, stopping its server',
+  })
+
+  command('HueyProjectVcs', function(o)
+    local name, ws
+    if o.args ~= '' then
+      name, ws = H.parse_label(o.args)
+    else
+      local current = HueyProjects.current()
+      if not current then return H.notify('this nvim is in no project: name a workspace', 'ERROR') end
+      name, ws = current.name, current.workspace
+    end
+    HueyProjects.open_vcs_ui(name, ws)
+  end, {
+    nargs = '?',
+    complete = H.complete_labels,
+    desc = 'Show jjui or lazygit in a workspace, and move the UI there',
   })
 end
 
@@ -695,6 +759,28 @@ H.parse_label = function(label)
   local name, ws = label:match('^([^/]+)/(.+)$')
   if name then return name, ws end
   return label, 'default'
+end
+
+-- Project and workspace of a workspace command's argument: a label
+-- `<project>/<workspace>`, or a bare workspace name in the current project
+H.parse_ws_arg = function(arg)
+  if arg:find('/') then return H.parse_label(arg) end
+  local current = HueyProjects.current()
+  if not current then
+    return H.notify(("this nvim is in no project: name the workspace '<project>/%s'"):format(arg), 'ERROR')
+  end
+  return current.name, arg
+end
+
+-- Labels of every workspace of every project, for command completion
+H.complete_labels = function()
+  local out = {}
+  for _, p in ipairs(HueyProjects.list()) do
+    for _, w in ipairs(HueyProjects.workspaces(p.name) or { { name = 'default' } }) do
+      out[#out + 1] = HueyProjects.label(p.name, w.name)
+    end
+  end
+  return out
 end
 
 -- Servers --------------------------------------------------------------------
