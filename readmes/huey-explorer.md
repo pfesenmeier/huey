@@ -14,11 +14,11 @@ page for installation, dependencies and common design principles.
 ## Features
 
 - Floating panes, side by side like
-  [mini.files](https://github.com/nvim-mini/mini.files): projects, then the jj
-  workspaces of one project, then the agents in one workspace's server.
+  [mini.files](https://github.com/nvim-mini/mini.files): projects, then the
+  workspaces (jj workspaces or git worktrees) of one project, then the agents in one workspace's server.
 - Edit a pane like a buffer and press `=` to apply every pane's edits after
   one prompt:
-  - workspaces pane: add `name` to create a jj workspace, add
+  - workspaces pane: add `name` to create a workspace, add
     `name/prompt` to create it and start an agent there, delete a line to
     remove a workspace;
   - agents pane: add a line to start an agent with it as the prompt, delete
@@ -31,7 +31,8 @@ page for installation, dependencies and common design principles.
 - `<Tab>` swaps a pane for the agents of every workspace of the project, or
   of every project.
 - `<CR>` connects your UI to a project, workspace or agent, starting its
-  server if needed. `J` opens jjui there.
+  server if needed. `J` opens jjui (jj) or lazygit (git)
+  there.
 - Re-reads every server once a second while open. `statusline()` gives an
   agent count for your statusline.
 
@@ -44,12 +45,12 @@ page for installation, dependencies and common design principles.
 | projects | `<CR>` | Connect to the project's `default` workspace |
 | projects | `l` | Open its workspaces |
 | projects | `<Tab>` | Agents of every project |
-| projects | `J` | jjui in the `default` workspace |
+| projects | `J` | jjui or lazygit in the `default` workspace |
 | projects | `<Esc>` | Close |
 | workspaces | `<CR>` | Connect to the workspace |
 | workspaces | `l` | Open its agents |
 | workspaces | `<Tab>` | Agents of every workspace of the project |
-| workspaces | `J` | jjui in the workspace |
+| workspaces | `J` | jjui or lazygit in the workspace |
 | workspaces | `h` | Back |
 | agents | `<CR>` | Show the agent's terminal and connect to it |
 | agents | `h` | Back (`<Tab>` too, from a pane opened with `<Tab>`) |

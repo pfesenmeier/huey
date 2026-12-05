@@ -6,8 +6,9 @@
 ---
 --- Features:
 ---
---- - Floating panes, side by side like 'mini.files': projects, then the jj
----   workspaces of one project, then the agents in one workspace's server.
+--- - Floating panes, side by side like 'mini.files': projects, then the
+---   workspaces (jj workspaces or git worktrees) of one project, then the
+---   agents in one workspace's server.
 ---   See |HueyExplorer-navigation|.
 ---
 --- - Edit a pane like a buffer and press `=` to apply every pane's edits after
@@ -28,7 +29,8 @@
 ---   with |HueyProjects.setup()|; the explorer reads its config.
 --- - |huey.term| in every project server, for agent states. Without it agent
 ---   panes list only the agents the explorer started, with no state.
---- - `jj` for workspaces, `jjui` for `J`.
+--- - `jj` or `git` for workspaces, and `jjui` or `lazygit` for `J`. See
+---   `vcs` and `vcs_ui` in |HueyProjects.config|.
 ---
 --- # Setup ~
 ---
@@ -70,10 +72,11 @@
 ---
 --- Projects pane:
 --- - `<CR>`  - connect the UI to the project's `default` workspace.
---- - `l`     - open the project's jj workspaces in a pane to the right.
+--- - `l`     - open the project's workspaces in a pane to the right.
 --- - `<Tab>` - swap the pane for the agents of every running server.
 --- - `J`     - connect to the `default` workspace and show its first running
----             jjui terminal, starting one if there is none.
+---             jjui (jj) or lazygit (git) terminal, starting one if there
+---             is none.
 --- - `=`     - apply the edits of every pane.
 --- - `q`, `<Esc>` - close.
 ---
@@ -81,7 +84,7 @@
 --- - `<CR>`  - connect the UI to the workspace's server, starting it if needed.
 --- - `l`     - open the agents in the workspace's server.
 --- - `<Tab>` - swap the pane for the agents of every workspace of the project.
---- - `J`     - jjui in that workspace, as above.
+--- - `J`     - jjui or lazygit in that workspace, as above.
 --- - `h`     - back to projects.
 --- - `=`, `q` - as above.
 ---
@@ -114,15 +117,17 @@
 --- - Adding projects here is not supported: use `:ProjectAdd`.
 ---
 --- Workspaces pane:
---- - Add a line `name`: `jj workspace add` at
----   `<workspace_dir>/<project>/<name>`, outside the repo, sharing the parent
----   of the project's working copy.
+--- - Add a line `name`: create the workspace at
+---   `<workspace_dir>/<project>/<name>`, outside the repo. See
+---   |HueyProjects.add_workspace()|: with jj it shares the parent of the
+---   project's working copy, with git it is a worktree on branch `name`.
 --- - Add a line `name/prompt`: the same, then start an agent with `prompt` in
 ---   it. The workspace may already exist. Every later `/` is part of the
 ---   prompt, so `feature//review` prompts `/review`.
 --- - Delete a line: stop the workspace's server, taking its agents with it,
----   then `jj workspace forget` it and delete its folder. `default` and the
----   current workspace are never removed.
+---   then forget it and delete its folder (|HueyProjects.remove_workspace()|).
+---   A git worktree with uncommitted changes, `default` and the current
+---   workspace are never removed.
 --- - Rename a line: delete the old workspace and create the new one.
 ---
 --- Agents pane of one workspace:
@@ -242,7 +247,7 @@ H.ns = vim.api.nvim_create_namespace('HueyExplorer')
 H.projects = { win = nil, buf = nil, names = {} }
 
 --- Workspace pane for `project`; `names` is the workspace on each line as last
---- read from jj
+--- read from jj or git
 H.workspaces = { win = nil, buf = nil, project = nil, names = {} }
 
 --- Agent pane for the agents of `workspace` of `project`, every workspace of
@@ -748,8 +753,8 @@ H.is_current = function(name, ws)
   return projects.current_name() == name and projects.current_workspace() == ws
 end
 
---- Lists the workspaces of the pane's project from jj, dropping any unsynced
---- edits. Returns false when the project has none to list.
+--- Lists the workspaces of the pane's project from jj or git, dropping any
+--- unsynced edits. Returns false when the project has none to list.
 --- @return boolean
 H.render_workspaces = function()
   local ws = H.workspaces
@@ -885,24 +890,24 @@ H.connect_workspace = function()
   vim.schedule(function() projects.connect(project, name) end)
 end
 
---- Shows jjui in the server of workspace `ws` of `project`, as
---- `projects.open_jjui()` does. The panes close first so jjui opens in a
+--- Shows jjui or lazygit in the server of workspace `ws` of `project`, as
+--- `projects.open_vcs_ui()` does. The panes close first so it opens in a
 --- regular window when that server is this one.
-H.jjui_in = function(project, ws)
+H.vcs_ui_in = function(project, ws)
   H.close()
-  vim.schedule(function() projects.open_jjui(project, ws) end)
+  vim.schedule(function() projects.open_vcs_ui(project, ws) end)
 end
 
---- Shows jjui in the default workspace of the project under the cursor.
-H.jjui_project = function()
+--- Shows jjui or lazygit in the default workspace of the project under the cursor.
+H.vcs_ui_project = function()
   local name = H.project_under_cursor()
-  if name then H.jjui_in(name, 'default') end
+  if name then H.vcs_ui_in(name, 'default') end
 end
 
---- Shows jjui in the workspace under the cursor.
-H.jjui_workspace = function()
+--- Shows jjui or lazygit in the workspace under the cursor.
+H.vcs_ui_workspace = function()
   local name = H.workspace_under_cursor()
-  if name then H.jjui_in(H.workspaces.project, name) end
+  if name then H.vcs_ui_in(H.workspaces.project, name) end
 end
 
 --- Fits the window of `pane` to its lines as they are now, never narrower
@@ -926,7 +931,7 @@ H.grow_with_edits = function(pane)
 end
 
 --- Makes the workspace pane of project `name` and lists its workspaces.
---- Returns nil when it is not a jj repo.
+--- Returns nil when it is in no jj or git repo.
 --- @return table?
 H.new_workspaces = function(name)
   local buf = vim.api.nvim_create_buf(false, true)
@@ -938,7 +943,7 @@ H.new_workspaces = function(name)
   if not H.render_workspaces() then
     vim.api.nvim_buf_delete(buf, { force = true })
     H.workspaces = { names = {} }
-    vim.notify(('explorer: %s is not a jj repo'):format(name), vim.log.levels.WARN)
+    vim.notify(('explorer: %s is not in a jj or git repo'):format(name), vim.log.levels.WARN)
     return
   end
   H.kept.workspaces[name] = H.workspaces
@@ -946,7 +951,7 @@ H.new_workspaces = function(name)
   H.map(buf, '<CR>', H.connect_workspace, 'Connect to workspace')
   H.map(buf, '=', H.synchronize, 'Synchronize')
   H.map(buf, 'l', H.open_agents, 'Agents')
-  H.map(buf, 'J', H.jjui_workspace, 'jjui in workspace')
+  H.map(buf, 'J', H.vcs_ui_workspace, 'jjui or lazygit in workspace')
   H.map(buf, '<Tab>', H.show_project_agents, 'Agents of the project')
   H.map(buf, 'h', H.back, 'Back to projects')
   H.map(buf, 'q', H.close, 'Close')
@@ -1245,7 +1250,7 @@ H.new_agents_pane = function(project, workspace, label)
   H.map(buf, '=', H.synchronize, 'Synchronize')
   H.map(buf, 'h', H.back_from_agents, 'Back')
   H.map(buf, 'q', H.close, 'Close')
-  -- jjui is per workspace, not per agent; also keeps J from joining lines
+  -- jjui and lazygit are per workspace, not per agent; also keeps J from joining lines
   H.map(buf, 'J', '<Nop>', 'Nothing')
   if workspace == nil then
     -- a pane over several workspaces is reached with <Tab>, which swaps back
@@ -1410,7 +1415,7 @@ HueyExplorer.open = function()
   H.map(buf, '<CR>', H.connect, 'Connect to project')
   H.map(buf, '=', H.synchronize, 'Synchronize')
   H.map(buf, 'l', H.open_workspaces, 'Workspaces')
-  H.map(buf, 'J', H.jjui_project, 'jjui in default workspace')
+  H.map(buf, 'J', H.vcs_ui_project, 'jjui or lazygit in default workspace')
   H.map(buf, '<Tab>', H.show_all_agents, 'Agents of every project')
   H.map(buf, 'q', H.close, 'Close')
   H.map(buf, '<Esc>', H.close, 'Close')

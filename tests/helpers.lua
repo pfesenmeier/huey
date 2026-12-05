@@ -120,6 +120,39 @@ Helpers.jj = function(root, ...)
   return out.stdout
 end
 
+Helpers.skip_if_no_git = function()
+  if vim.fn.executable('git') == 0 then MiniTest.skip('`git` executable not found') end
+end
+
+--- Runs `git` in `root` and returns stdout. Commits under a fixed identity,
+--- so it works without a git config.
+--- @param root string
+--- @return string
+Helpers.git = function(root, ...)
+  local cmd = { 'git', '-c', 'user.name=huey', '-c', 'user.email=huey@example.com', ... }
+  local out = vim.system(cmd, { cwd = root, text = true }):wait()
+  if out.code ~= 0 then
+    error(('git %s: %s'):format(table.concat({ ... }, ' '), out.stderr))
+  end
+  return out.stdout
+end
+
+--- Creates a throwaway git repo on branch `main` with one commit holding
+--- `files`.
+--- @param files table<string, string[]> repo-relative path -> lines
+--- @return string root
+Helpers.new_git_repo = function(files)
+  local root = Helpers.new_temp_dir()
+  Helpers.git(root, 'init', '--quiet', '--initial-branch=main')
+  for path, lines in pairs(files) do
+    vim.fn.mkdir(vim.fs.dirname(root .. '/' .. path), 'p')
+    vim.fn.writefile(lines, root .. '/' .. path)
+  end
+  Helpers.git(root, 'add', '.')
+  Helpers.git(root, 'commit', '--quiet', '-m', 'base')
+  return root
+end
+
 --- Short change id of `revset`, used to prove `--keep-emptied` works.
 --- @param root string
 --- @param revset string
