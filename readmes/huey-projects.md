@@ -50,10 +50,12 @@ other program. Give a command the prompt is appended to, or a function from
 the prompt to a command:
 
 ```lua
+-- Codex: the prompt is its last argument
+require('huey.projects').setup({ agent_cmd = { 'codex' } })
+
+-- OpenCode: the prompt goes after a flag
 require('huey.projects').setup({
-  agent_cmd = { 'codex' },
-  -- or, for an agent that takes the prompt after a flag
-  agent_cmd = function(prompt) return { 'aider', '--message', prompt } end,
+  agent_cmd = function(prompt) return { 'opencode', '--prompt', prompt } end,
 })
 ```
 

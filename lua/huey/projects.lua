@@ -169,9 +169,13 @@ end
 --- argument, or a function that takes the prompt and returns the command
 --- list, for an agent that takes it after a flag. One agent at a time: any
 --- program works, and only one that reports through OSC 7501 (see
---- |HueyTerm-protocol|) shows a state. Example: >lua
+--- |HueyTerm-protocol|) shows a state. Examples: >lua
+---   -- Codex: the prompt is its last argument
+---   require('huey.projects').setup({ agent_cmd = { 'codex' } })
+---
+---   -- OpenCode: the prompt goes after a flag
 ---   require('huey.projects').setup({
----     agent_cmd = function(prompt) return { 'aider', '--message', prompt } end,
+---     agent_cmd = function(prompt) return { 'opencode', '--prompt', prompt } end,
 ---   })
 --- <
 HueyProjects.config = {
