@@ -31,8 +31,7 @@ local setup_opts = function(root)
     pinned = {},
     server_dir = root .. '/servers',
     -- an agent that prints its prompt and stays running
-    agents = { sh = { 'sh', '-c', 'echo "$0"; sleep 30' } },
-    agent = 'sh',
+    agent_cmd = { 'sh', '-c', 'echo "$0"; sleep 30' },
   }
 end
 
@@ -922,7 +921,6 @@ T['M.add_agent()']['starts a terminal in a workspace server, leaving its UI be']
       icon = '·',
       text = 'fix the bug',
       prompt = 'fix the bug',
-      agent = 'sh',
     },
   })
   eq(
@@ -989,30 +987,31 @@ T['M.add_agent()']['drops an agent whose process exited'] = function()
   eq(child.wait_for([[#_G.projects.agents('beta', 'default') == 0]]), true)
 end
 
-T['M.add_agent()']['starts the agent a leading @name names'] = function()
+T['M.add_agent()']['takes a function from the prompt to the command'] = function()
   local root = setup_live()
-  local beta = start_server(root, 'beta')
-  -- a second agent that takes its prompt after a flag
+  start_server(root, 'beta')
   child.lua([[
     _G.projects.setup(vim.tbl_extend('force', HueyProjects.config, {
-      agents = { flag = function(p) return { 'sh', '-c', 'echo "flag:$1"; sleep 30', 'sh', p } end },
+      agent_cmd = function(p) return { 'sh', '-c', 'echo "flag:$1"; sleep 30', 'sh', p } end,
     }))
   ]])
-  local buf = child.lua_get([[_G.projects.add_agent('beta', 'default', '@flag fix it')]])
-  eq(vim.rpcrequest(beta, 'nvim_exec_lua', 'return vim.b[...].huey_agent', { buf }), 'flag')
-  eq(vim.rpcrequest(beta, 'nvim_exec_lua', 'return vim.b[...].huey_prompt', { buf }), 'fix it')
+  local buf = child.lua_get([[_G.projects.add_agent('beta', 'default', 'fix it')]])
   eq(
     child.wait_for(([[_G.projects.agent_lines('beta', 'default', %d)[1] == 'flag:fix it']]):format(buf)),
     true
   )
-  eq(agents_of('beta')[1].agent, 'flag')
+  eq(agents_of('beta')[1].prompt, 'fix it')
 end
 
-T['M.add_agent()']['refuses an unknown agent'] = function()
+T['M.add_agent()']['refuses a function that returns no command'] = function()
   setup_live()
-  child.lua([[_G.notes = {}; vim.notify = function(m) table.insert(_G.notes, m) end]])
-  eq(child.lua_get([[_G.projects.add_agent('beta', 'default', 'hi', 'nope')]]), vim.NIL)
-  eq(child.lua_get('_G.notes'), { "projects: no agent named 'nope'" })
+  child.lua([[
+    _G.projects.setup(vim.tbl_extend('force', HueyProjects.config, { agent_cmd = function() end }))
+    _G.notes = {}
+    vim.notify = function(m) table.insert(_G.notes, m) end
+  ]])
+  eq(child.lua_get([[_G.projects.add_agent('beta', 'default', 'hi')]]), vim.NIL)
+  eq(child.lua_get('_G.notes'), { 'projects: agent_cmd returned no command' })
 end
 
 T['M.add_agent()']['shows the title the status reports over the terminal title'] = function()
@@ -1026,7 +1025,7 @@ T['M.add_agent()']['shows the title the status reports over the terminal title']
     end
   ]], { bot.bufnr })
   local g = agents_of('beta')[1]
-  eq({ g.text, g.agent }, { 'Status title', 'codex' })
+  eq({ g.text, g.app }, { 'Status title', 'codex' })
 end
 
 T['M.add_agent()']['ignores a terminal title that is only the program name'] = function()
@@ -1035,28 +1034,6 @@ T['M.add_agent()']['ignores a terminal title that is only the program name'] = f
   local buf = child.lua_get([[_G.projects.add_agent('beta', 'default', 'fix it')]])
   vim.rpcrequest(beta, 'nvim_exec_lua', 'vim.b[...].term_title = "sh"', { buf })
   eq(agents_of('beta')[1].text, 'fix it')
-end
-
-T['M.parse_prompt()'] = new_set()
-
-T['M.parse_prompt()']['splits off a configured agent only'] = function()
-  setup_live()
-  -- false for no agent: a nil would leave a hole in the list
-  local parse = function(text)
-    return child.lua('local a, p = _G.projects.parse_prompt(...); return { a or false, p }', { text })
-  end
-  eq(parse('@sh fix it'), { 'sh', 'fix it' })
-  eq(parse('@sh'), { 'sh', '' })
-  -- a file mention, or a name that is no agent, stays in the prompt
-  eq(parse('@src/main.lua fix it'), { false, '@src/main.lua fix it' })
-  eq(parse('@nope fix it'), { false, '@nope fix it' })
-  eq(parse('fix @sh'), { false, 'fix @sh' })
-end
-
-T['M.parse_prompt()']['setup adds agents to the defaults'] = function()
-  setup_live()
-  eq(child.lua_get('HueyProjects.config.agents.sh'), { 'sh', '-c', 'echo "$0"; sleep 30' })
-  eq(child.lua_get('HueyProjects.config.agents.claude'), { 'claude' })
 end
 
 T['M.remove_agent()'] = new_set()

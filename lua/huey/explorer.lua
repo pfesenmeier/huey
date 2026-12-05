@@ -122,7 +122,7 @@
 ---   |HueyProjects.add_workspace()|: with jj it shares the parent of the
 ---   project's working copy, with git it is a worktree on branch `name`.
 --- - Add a line `name/prompt`: the same, then start an agent with `prompt` in
----   it (`name/@codex prompt` for another agent, as below). The workspace may already exist. Every later `/` is part of the
+---   it. The workspace may already exist. Every later `/` is part of the
 ---   prompt, so `feature//review` prompts `/review`.
 --- - Delete a line: stop the workspace's server, taking its agents with it,
 ---   then forget it and delete its folder (|HueyProjects.remove_workspace()|).
@@ -131,11 +131,9 @@
 --- - Rename a line: delete the old workspace and create the new one.
 ---
 --- Agents pane of one workspace:
---- - Add a line: start an agent with the line as its prompt, in a new
----   terminal of that workspace's server, starting the server if needed. The
----   agent is `agent` of |HueyProjects.config|, or the one a leading
----   `@<name> ` names, e.g. `@codex fix the tests`. What the server shows
----   does not change. The agent is listed with its prompt until it reports a
+--- - Add a line: start `agent_cmd` (see |HueyProjects.config|) with the line
+---   as its prompt, in a new terminal of that workspace's server, starting
+---   the server if needed. What the server shows does not change. The agent is listed with its prompt until it reports a
 ---   status.
 --- - Delete a line: delete the agent's terminal buffer, which stops it.
 ---
@@ -224,7 +222,7 @@
 ---    give up after 2 seconds, so a hung server cannot freeze the editor.
 ---
 --- 4. Actions. `=` and `<CR>` send the same kind of request: start an agent
----    (a new terminal running one of `agents`), delete its terminal, switch to
+---    (a new terminal running `agent_cmd`), delete its terminal, switch to
 ---    its buffer before `:connect`, or quit a server. A server that is not
 ---    running is started first with `nvim --listen <sock> --headless`.
 ---

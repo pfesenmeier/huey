@@ -45,22 +45,20 @@ A label is the project name for its `default` workspace, and
 
 ## Agents
 
-Any program can be an agent. List the ones to start in `agents`; a prompt
-that starts with `@<name> ` picks one, and `agent` is used otherwise:
+One agent at a time, set by `agent_cmd`: Claude Code by default, or any
+other program. Give a command the prompt is appended to, or a function from
+the prompt to a command:
 
 ```lua
 require('huey.projects').setup({
-  agents = {
-    codex = { 'codex' },
-    aider = function(prompt) return { 'aider', '--message', prompt } end,
-  },
-  agent = 'claude',
+  agent_cmd = { 'codex' },
+  -- or, for an agent that takes the prompt after a flag
+  agent_cmd = function(prompt) return { 'aider', '--message', prompt } end,
 })
 ```
 
-`claude` stays in the list unless you replace it. Every agent is listed, with
-its state when it reports one through the agent status protocol (OSC 7501,
-see [huey.term](huey-term.md#protocol)). The `title` it reports is what the
+Every agent is listed, with its state when it reports one through the agent
+status protocol (OSC 7501, see [huey.term](huey-term.md#protocol)). The `title` it reports is what the
 explorer shows it working on.
 
 ## Workspaces: jj or git
@@ -125,12 +123,9 @@ vim.keymap.set('n', '<Leader>wq', p.quit, { desc = 'Quit server' })
   -- Where new workspaces go
   workspace_dir = vim.fn.stdpath('data') .. '/workspaces',
 
-  -- Programs that can be started as agents, by name: a command the prompt
-  -- is appended to, or a function from the prompt to a command
-  agents = { claude = { 'claude' } },
-
-  -- Agent started when a prompt names none
-  agent = 'claude',
+  -- The agent: a command the prompt is appended to, or a function from the
+  -- prompt to a command
+  agent_cmd = { 'claude' },
 }
 ```
 

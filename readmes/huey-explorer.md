@@ -23,8 +23,7 @@ page for installation, dependencies and common design principles.
     `name/prompt` to create it and start an agent there, delete a line to
     remove a workspace;
   - agents pane: add a line to start an agent with it as the prompt
-    (`@codex fix it` for an agent other than the default), delete one to
-    stop the agent;
+    (it runs `agent_cmd`), delete one to stop the agent;
   - projects pane: delete a line to drop a project from the list.
 - Every project and workspace line shows its most urgent agent and counts its
   agents by state, e.g. `⏸1 ∿2`.

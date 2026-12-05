@@ -13,9 +13,10 @@
 --- Huey is a collection of independent modules, in the style of 'mini.nvim'.
 --- Each one is set up on its own, and none of them creates mappings.
 ---
---- Any agent works. Huey starts the ones you list (Claude Code by default),
---- and shows the state of any that reports it through the agent status
---- protocol, OSC 7501 (|HueyTerm-protocol|).
+--- Any agent works, one at a time. Huey starts the one `agent_cmd` names
+--- (Claude Code by default, see |HueyProjects.config|), and shows its state
+--- when it reports it through the agent status protocol, OSC 7501
+--- (|HueyTerm-protocol|).
 ---
 --- Not supported on Windows. Agent status travels as OSC 7501 through the
 --- terminal, and ConPTY, which nvim's terminal runs on there, drops it.
