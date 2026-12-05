@@ -24,7 +24,7 @@ page for installation, dependencies and common design principles.
   `:cd`, so every workspace keeps its own buffers, windows and terminals.
 - Creates and removes workspaces outside the repo, in
   `<workspace_dir>/<project>/<workspace>`.
-- Starts, lists, opens and stops agents (terminals running `agent_cmd`) in
+- Starts, lists, opens and stops agents in
   any server over RPC. [huey.explorer](huey-explorer.md) is built on this.
 - Pickers for workspaces, folders to add and agents. They use
   [mini.pick](https://github.com/nvim-mini/mini.pick) when it is set up, and
@@ -42,6 +42,26 @@ page for installation, dependencies and common design principles.
 
 A label is the project name for its `default` workspace, and
 `<project>/<workspace>` otherwise (`nvim/feature`).
+
+## Agents
+
+Any program can be an agent. List the ones to start in `agents`; a prompt
+that starts with `@<name> ` picks one, and `agent` is used otherwise:
+
+```lua
+require('huey.projects').setup({
+  agents = {
+    codex = { 'codex' },
+    aider = function(prompt) return { 'aider', '--message', prompt } end,
+  },
+  agent = 'claude',
+})
+```
+
+`claude` stays in the list unless you replace it. Every agent is listed, with
+its state when it reports one through the agent status protocol (OSC 7501,
+see [huey.term](huey-term.md#protocol)). The `title` it reports is what the
+explorer shows it working on.
 
 ## Workspaces: jj or git
 
@@ -105,8 +125,12 @@ vim.keymap.set('n', '<Leader>wq', p.quit, { desc = 'Quit server' })
   -- Where new workspaces go
   workspace_dir = vim.fn.stdpath('data') .. '/workspaces',
 
-  -- What a new agent runs, with its prompt appended
-  agent_cmd = { 'claude' },
+  -- Programs that can be started as agents, by name: a command the prompt
+  -- is appended to, or a function from the prompt to a command
+  agents = { claude = { 'claude' } },
+
+  -- Agent started when a prompt names none
+  agent = 'claude',
 }
 ```
 

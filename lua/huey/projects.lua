@@ -20,8 +20,9 @@
 --- - Creates and removes workspaces outside the repo, in
 ---   `<workspace_dir>/<project>/<workspace>`.
 ---
---- - Starts, lists, opens and stops agents (terminals running `agent_cmd`)
----   in any server over RPC. |huey.explorer| is built on this.
+--- - Starts, lists, opens and stops agents in any server over RPC. Any
+---   program in `agents` can be started; any program that reports through
+---   OSC 7501 (see |HueyTerm-protocol|) is listed with its state. |huey.explorer| is built on this.
 ---
 --- - Pickers for workspaces, folders to add and agents.
 ---
@@ -162,8 +163,27 @@ end
 --- `<workspace_dir>/<project>/<workspace>`, outside the repo, so they never
 --- show up in its own file listings.
 ---
---- `agent_cmd` - what |HueyProjects.add_agent()| runs in a new terminal, with
---- the prompt appended as the last argument.
+--- `agents` - programs |HueyProjects.add_agent()| can start, by name. Each is
+--- a command list, to which the prompt is appended as the last argument, or
+--- a function that takes the prompt and returns the command list. Any
+--- program works; only those that report through OSC 7501 (see
+--- |HueyTerm-protocol|) show a state. Example: >lua
+---   require('huey.projects').setup({
+---     agents = {
+---       claude = { 'claude' },
+---       codex = { 'codex' },
+---       -- the prompt after a flag
+---       aider = function(prompt) return { 'aider', '--message', prompt } end,
+---     },
+---     agent = 'claude',
+---   })
+--- <
+--- Names given are added to the defaults, so `claude` stays unless you
+--- replace it.
+---
+--- `agent` - name in `agents` started when a prompt names none. A prompt
+--- starting with `@<name> ` starts that agent instead, e.g.
+--- `@codex fix the tests`.
 HueyProjects.config = {
   -- JSON list of projects that `:ProjectAdd` appends to
   --minidoc_replace_start store = <stdpath('data')>/projects.json,
@@ -189,8 +209,11 @@ HueyProjects.config = {
   workspace_dir = vim.fn.stdpath('data') .. '/workspaces',
   --minidoc_replace_end
 
-  -- What a new agent runs, with its prompt appended
-  agent_cmd = { 'claude' },
+  -- Programs that can be started as agents, by name
+  agents = { claude = { 'claude' } },
+
+  -- Agent started when a prompt names none
+  agent = 'claude',
 }
 --minidoc_afterlines_end
 
@@ -737,6 +760,7 @@ local list_bots = [[
           icon = icon,
           title = vim.b[b].term_title,
           prompt = prompt,
+          agent = vim.b[b].huey_agent,
           status = term and term.get_status and term.get_status(b),
         }
       end
@@ -745,16 +769,24 @@ local list_bots = [[
   return out
 ]]
 
---- What a terminal's title says it is working on, or nil when it says nothing
---- useful. Claude Code titles are "<state glyph> <topic summary>"; the glyph
---- repeats the status icon, so it is dropped.
---- @param title string? `b:term_title`
+--- What an agent says it is working on, or nil when it says nothing useful:
+--- the `title` of its status, else its terminal title. A title that leads
+--- with a state glyph, as Claude Code's do, has the glyph dropped, since it
+--- repeats the status icon. A title that is only the program's name says
+--- nothing.
+--- @param b table a row of `list_bots`
 --- @return string?
-local function summary(title)
+local function summary(b)
+  local status_title = b.status and b.status.title
+  if status_title and vim.trim(status_title) ~= '' then return vim.trim(status_title) end
+  local title = b.title
   if not title or title:match('^term://') then return nil end
   title = vim.trim((title:gsub('^[\128-\255]+%s+', '')))
-  -- Claude Code's title before the first prompt
-  if title == '' or title == 'Claude Code' then return nil end
+  local app = b.status and b.status.app
+  local names = { '', 'Claude Code', b.agent, app }
+  for _, n in pairs(names) do
+    if title:lower() == n:lower() then return nil end
+  end
   return title
 end
 
@@ -774,7 +806,7 @@ function HueyProjects.bot_items()
         text = ('%s  %-12s %s'):format(
           b.icon,
           HueyProjects.label(r.project, r.workspace),
-          summary(b.title) or b.prompt or vim.fn.fnamemodify(b.name, ':~')
+          summary(b) or b.prompt or vim.fn.fnamemodify(b.name, ':~')
         ),
       }
     end
@@ -851,6 +883,8 @@ end
 --- @field icon string
 --- @field text string what it says it is working on, else its prompt
 --- @field prompt string? what `HueyProjects.add_agent()` started it with
+--- @field agent string? name in `agents` it was started as, else the `app`
+---   of its status (e.g. `claude-code`)
 --- @field state string? idle | working | done | blocked | error; nil before
 ---   its first status or once it clears it
 --- @field kind string? permission | question | auth, when blocked
@@ -869,8 +903,9 @@ local function add_agent_rows(out, name, ws, bots)
       workspace = ws,
       bufnr = b.bufnr,
       icon = b.icon,
-      text = summary(b.title) or b.prompt or vim.fn.fnamemodify(b.name, ':~'),
+      text = summary(b) or b.prompt or vim.fn.fnamemodify(b.name, ':~'),
       prompt = b.prompt,
+      agent = b.agent or status.app,
       state = status.state,
       kind = status.kind,
       progress = status.progress,
@@ -946,26 +981,65 @@ end
 -- server stays where it is. The prompt is kept so the agent can be listed
 -- before it reports a status.
 local start_agent = [[
-  local cmd, prompt = ...
+  local cmd, prompt, agent = ...
   local buf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_call(buf, function() vim.fn.jobstart(cmd, { term = true }) end)
   vim.b[buf].huey_prompt = prompt
+  vim.b[buf].huey_agent = agent
   return buf
 ]]
 
---- Starts an agent (`agent_cmd` with `prompt`) in a terminal of the server of
---- workspace `ws` of project `name`, starting the server if needed.
+--- Splits a leading `@<agent> ` off `text` when `<agent>` is a name in
+--- `agents` of |HueyProjects.config|. Any other `@` is part of the prompt,
+--- so file mentions like `@src/main.lua` pass through.
+--- @param text string
+--- @return string? agent, string prompt
+function HueyProjects.parse_prompt(text)
+  local agent, rest = text:match('^@(%S+)%s+(.*)$')
+  if not agent then agent, rest = text:match('^@(%S+)$'), '' end
+  if agent and (opts.agents or {})[agent] then return agent, rest end
+  return nil, text
+end
+
+--- The command that starts `agent` with `prompt`, or nil and why not.
+--- @param agent string
+--- @param prompt string
+--- @return string[]?, string?
+local function agent_cmd(agent, prompt)
+  local spec = (opts.agents or {})[agent]
+  if type(spec) == 'function' then
+    local ok, cmd = pcall(spec, prompt)
+    if not ok then return nil, cmd end
+    spec = cmd
+  end
+  if type(spec) ~= 'table' or #spec == 0 then return nil, ("no agent named '%s'"):format(agent) end
+  if type(opts.agents[agent]) == 'function' then return spec end
+  local cmd = vim.deepcopy(spec)
+  if prompt ~= '' then cmd[#cmd + 1] = prompt end
+  return cmd
+end
+
+--- Starts an agent in a terminal of the server of workspace `ws` of project
+--- `name`, starting the server if needed. The agent is `agent`, else the one
+--- `prompt` names with a leading `@<name> ` (see
+--- |HueyProjects.parse_prompt()|), else `agent` of |HueyProjects.config|.
 --- @param name string
 --- @param ws string
 --- @param prompt string
+--- @param agent string? name in `agents` of |HueyProjects.config|
 --- @return integer? bufnr of the terminal in that server
-function HueyProjects.add_agent(name, ws, prompt)
+function HueyProjects.add_agent(name, ws, prompt, agent)
+  if not agent then
+    agent, prompt = HueyProjects.parse_prompt(prompt)
+    agent = agent or opts.agent
+  end
+  local cmd, err = agent_cmd(agent, prompt)
+  if not cmd then return vim.notify('projects: ' .. err, vim.log.levels.ERROR) end
   if not HueyProjects.ensure(name, ws) then return end
-  local cmd = vim.list_extend(vim.deepcopy(opts.agent_cmd), { prompt })
-  local buf = run_in(name, ws, start_agent, { cmd, prompt })
+  local buf = run_in(name, ws, start_agent, { cmd, prompt, agent })
   if not buf then
     vim.notify(
-      ('projects: failed to start an agent in %s'):format(HueyProjects.label(name, ws)),
+      ('projects: failed to start %s in %s'):format(agent, HueyProjects.label(name, ws)),
       vim.log.levels.ERROR
     )
   end
@@ -1440,6 +1514,8 @@ end
 --- <
 function HueyProjects.setup(config)
   opts = vim.tbl_extend('force', defaults, config or {})
+  -- agents add to the defaults, so naming one more keeps `claude`
+  opts.agents = vim.tbl_extend('force', defaults.agents, (config or {}).agents or {})
   HueyProjects.config = opts
   _G.HueyProjects = HueyProjects
   cache = {}

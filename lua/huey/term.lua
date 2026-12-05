@@ -65,7 +65,10 @@
 ---
 --- A program sends `ESC ] 7501 ; ?` first and only reports if the terminal
 --- answers, so every terminal buffer answers it. Claude Code is one such
---- program.
+--- program. Nothing here is specific to it: any agent that speaks this
+--- protocol gets the same icons, notifications and listing in |huey.projects|
+--- and |huey.explorer|. An agent that does not can be wrapped by a program
+--- that reports for it, or report through |HueyTerm.report_buf()|.
 ---
 --- When a terminal's process exits, a `working`, `blocked` or `idle` status
 --- goes, since nothing can be working any more; `done` and `error` stay until

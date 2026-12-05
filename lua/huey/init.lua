@@ -5,13 +5,17 @@
 ---
 --- ==============================================================================
 ---
---- Huey runs coding agents (Claude Code and the like) side by side, each in
---- its own jj workspace, and keeps you aware of all of them from one nvim.
+--- Huey runs coding agents side by side, each in its own jj workspace or git
+--- worktree, and keeps you aware of all of them from one nvim.
 --- Every workspace gets its own headless nvim server; your UI moves between
 --- them with the built-in `:connect`.
 ---
 --- Huey is a collection of independent modules, in the style of 'mini.nvim'.
 --- Each one is set up on its own, and none of them creates mappings.
+---
+--- Any agent works. Huey starts the ones you list (Claude Code by default),
+--- and shows the state of any that reports it through the agent status
+--- protocol, OSC 7501 (|HueyTerm-protocol|).
 ---
 --- Not supported on Windows. Agent status travels as OSC 7501 through the
 --- terminal, and ConPTY, which nvim's terminal runs on there, drops it.
@@ -22,7 +26,7 @@
 
 --- # Modules ~
 ---
---- - |huey.projects| - one nvim server per jj workspace of each project, moved
+--- - |huey.projects| - one nvim server per workspace of each project, moved
 ---   between with `:connect`. Creates and removes workspaces and starts agents
 ---   in them. The workspace module.
 --- - |huey.explorer| - floating panes of projects, workspaces and agents,

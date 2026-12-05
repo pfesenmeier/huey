@@ -15,14 +15,16 @@ page for installation, dependencies and common design principles.
 
 - Floating panes, side by side like
   [mini.files](https://github.com/nvim-mini/mini.files): projects, then the
-  workspaces (jj workspaces or git worktrees) of one project, then the agents in one workspace's server.
+  workspaces (jj workspaces or git worktrees) of one project, then the
+  agents in one workspace's server.
 - Edit a pane like a buffer and press `=` to apply every pane's edits after
   one prompt:
   - workspaces pane: add `name` to create a workspace, add
     `name/prompt` to create it and start an agent there, delete a line to
     remove a workspace;
-  - agents pane: add a line to start an agent with it as the prompt, delete
-    one to stop the agent;
+  - agents pane: add a line to start an agent with it as the prompt
+    (`@codex fix it` for an agent other than the default), delete one to
+    stop the agent;
   - projects pane: delete a line to drop a project from the list.
 - Every project and workspace line shows its most urgent agent and counts its
   agents by state, e.g. `⏸1 ∿2`.

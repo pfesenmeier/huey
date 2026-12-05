@@ -19,6 +19,11 @@
 
 - Workspaces are git worktrees in a git repo, as well as jj workspaces in a
   jj repo. The new `vcs` option sets which are used and in what order.
+- Any agent, not just Claude Code: `agent_cmd` is replaced by `agents`, a
+  list of programs by name (a command, or a function from the prompt to
+  one), and `agent`, the default. A prompt starting with `@<name> ` starts
+  that agent. Agent rows carry `agent`, and show the `title` an agent reports
+  through OSC 7501 before its terminal title.
 - `open_jjui()` is now `open_vcs_ui()`: jjui for jj, lazygit for git, set
   with the new `vcs_ui` option. It warns on a project in no repo instead of
   starting a program that fails.
@@ -28,6 +33,7 @@
 
 ### huey.explorer
 
+- Start any agent in `agents` from the agents pane with `@<name> prompt`.
 - The workspaces pane and `J` work in git repos, through git worktrees and
   lazygit.
 
