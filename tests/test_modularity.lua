@@ -53,15 +53,4 @@ T['projects picks with vim.ui.select without mini.pick'] = function()
   helpers.expect.match(selects[1].texts[1], 'here')
 end
 
-T['workspace_bracketed works without mini.bracketed'] = function()
-  child.lua([[
-    _G.notes = {}
-    vim.notify = function(msg) table.insert(_G.notes, msg) end
-    require('huey.projects').setup({ store = vim.fn.tempname(), pinned = {} })
-    require('huey.projects').workspace_bracketed('forward')
-  ]])
-  -- outside every project it says so, rather than failing on a missing module
-  eq(child.lua_get('_G.notes'), { 'projects: not in a project' })
-end
-
 return T

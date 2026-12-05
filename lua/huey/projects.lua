@@ -50,10 +50,6 @@
 ---   vim.keymap.set('n', '<Leader>fw', p.pick, { desc = 'Workspaces' })
 ---   vim.keymap.set('n', '<Leader>fB', p.pick_bots, { desc = 'Agents' })
 ---   vim.keymap.set('n', '<Leader>wq', p.quit, { desc = 'Quit server' })
----   for _, d in ipairs({ 'backward', 'forward', 'first', 'last' }) do
----     local lhs = ({ backward = '[w', forward = ']w', first = '[W', last = ']W' })[d]
----     vim.keymap.set('n', lhs, function() p.workspace_bracketed(d) end)
----   end
 --- <
 --- # Surface ~
 ---
@@ -65,12 +61,6 @@
 --- - `<leader>fw` — pick a workspace of any project, `●` when its
 ---   server is running. Confirming spawns the server if needed, then `:connect`s
 ---   the current UI.
---- - `[w` / `]w` — `:connect` to the server of the previous / next jj workspace of
----   this project, `default` first, spawning it if needed. From an nvim that is no
----   project server and whose cwd is in no workspace, `]w` goes to the first and
----   `[w` to the last. `[W` / `]W` go to the first / last workspace. Counts
----   and wrap-around work as in 'mini.bracketed'. If you use 'mini.bracketed',
----   move its own `window` target off `w`.
 --- - The current project and workspace are the ones whose socket this server
 ---   listens on, whatever its cwd. An nvim that is no project server (the TUI's
 ---   own) goes by cwd: a project's folder or a workspace under
@@ -275,24 +265,6 @@ local function fd_items(lines)
   return items
 end
 
--- Where `n` steps in `direction` lands in a list of `count` from index `state`
--- (0 when in none), as 'mini.bracketed' moves: `first` and `last` count from
--- the ends, `forward` and `backward` from `state`. Nil for an empty list.
-local function advance(state, count, direction, n, wrap)
-  if count == 0 then return nil end
-  local step = (direction == 'forward' or direction == 'first') and 1 or -1
-  local i = direction == 'first' and 0 or direction == 'last' and count + 1 or state
-  for _ = 1, n do
-    local nxt = i + step
-    if nxt < 1 or nxt > count then
-      if not wrap then break end
-      nxt = step == 1 and 1 or count
-    end
-    i = nxt
-  end
-  if i < 1 or i > count then return nil end
-  return i
-end
 
 -- The store is re-read only when the file changes. Every server reads it, so a
 -- project added in one shows up in the others.
@@ -1324,45 +1296,6 @@ end
 --- @return string[]
 function HueyProjects.paths()
   return vim.tbl_map(function(p) return p.path end, list())
-end
-
---- `:connect` to the server of the next/previous jj workspace of this
---- project, in `HueyProjects.workspaces()` order, starting it if needed; bound to `[w` /
---- `]w` / `[W` / `]W`. Shaped after `MiniBracketed.window()`.
---- @param direction string 'first' | 'backward' | 'forward' | 'last'
---- @param o table? { n_times = v:count1, wrap = true }
-function HueyProjects.workspace_bracketed(direction, o)
-  o = vim.tbl_deep_extend('force', { n_times = vim.v.count1, wrap = true }, o or {})
-
-  local i = HueyProjects.current_index()
-  if not i then
-    return vim.notify('projects: not in a project', vim.log.levels.WARN)
-  end
-  local name = list()[i].name
-  local all = HueyProjects.workspaces(name)
-  if not all then
-    return vim.notify(
-      ('projects: %s is not a jj repo'):format(name),
-      vim.log.levels.WARN
-    )
-  end
-
-  -- a server is in the workspace it serves; any other nvim, the one its cwd is in
-  local _, self_ws = self_server()
-  local cwd = vim.fn.resolve(vim.fn.getcwd())
-  local state = 0
-  for j, w in ipairs(all) do
-    local here
-    if self_ws then
-      here = w.name == self_ws
-    else
-      here = vim.fn.resolve(w.path) == cwd
-    end
-    if here then state = j end
-  end
-  local res = advance(state, #all, direction, o.n_times, o.wrap)
-  if res == state or not all[res] then return end
-  HueyProjects.connect(name, all[res].name)
 end
 
 --- Close this server, moving the UI to the next running one (`HueyProjects.servers()`
