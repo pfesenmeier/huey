@@ -53,7 +53,6 @@ local setup = function(running, cwd, paths)
     {
       {
         store = root .. '/projects.json',
-        pinned = {},
         server_dir = root .. '/servers',
         workspace_dir = root .. '/workspaces',
       },
@@ -303,7 +302,7 @@ T['projects']['= ignores a new line'] = function()
   eq(child.get_lines(), project_names)
   eq(
     child.lua_get('_G.notes'),
-    { 'explorer: adding projects is not supported, use :ProjectAdd; ignored new' }
+    { 'explorer: adding projects is not supported, use :HueyProjectAdd; ignored new' }
   )
 end
 
@@ -467,7 +466,7 @@ T['workspaces']['= rejects a name that is not a folder name'] = function()
   press('o.hidden<Esc>=')
   eq(jj_workspaces(repo), { 'default' })
   eq(child.get_lines(), { 'default' })
-  eq(child.lua_get('_G.notes'), { "projects: '.hidden' is not a valid workspace name" })
+  eq(child.lua_get('_G.notes'), { "projects: '.hidden' is not a valid workspace name: use a name with no '/' that doesn't start with '.' and isn't 'default'" })
 end
 
 T['workspaces']['lists other workspaces after the default one'] = function()
@@ -540,7 +539,7 @@ T['agents'] = new_set()
 local columns
 
 --- Like `setup_jj()`, with the agent functions of 'huey.projects' stubbed over
---- `_G.agents`, a list of agents per server label. `all_agents` goes through
+--- `_G.agents`, a list of agents per server label. `agents` goes through
 --- the labels in sorted order. `add_agent` appends one that shows its prompt
 --- and records `{ label, prompt }` in `_G.added`; `open_agent` records
 --- `{ label, bufnr }` in `_G.opened`; `remove_agent` drops one and records
@@ -561,8 +560,7 @@ local setup_agents = function(agents, answer)
         return vim.tbl_extend('force', g, { project = name or label, workspace = ws or 'default' })
       end, _G.agents[label] or {})
     end
-    projects.agents = function(name, ws) return rows(projects.label(name, ws)) end
-    projects.all_agents = function(name)
+    projects.agents = function(name, on_done)
       local labels = vim.tbl_keys(_G.agents)
       table.sort(labels)
       local out = {}
@@ -571,10 +569,7 @@ local setup_agents = function(agents, answer)
           vim.list_extend(out, rows(label))
         end
       end
-      return out
-    end
-    projects.all_agents_async = function(on_done, name)
-      local out = projects.all_agents(name)
+      if not on_done then return out end
       vim.schedule(function() on_done(out) end)
     end
     projects.add_agent = function(name, ws, prompt)
@@ -1179,7 +1174,7 @@ T['open_workspaces()']['does nothing outside a project'] = function()
   setup_jj()
   child.lua('_G.explorer.open_workspaces()')
   eq(#child.api.nvim_list_wins(), 1)
-  eq(child.lua_get('_G.notes'), { 'explorer: not in a project' })
+  eq(child.lua_get('_G.notes'), { 'explorer: not in a project: start nvim in a project folder, or add this one with :HueyProjectAdd' })
 end
 
 T['open_workspaces()']['reopens an open explorer'] = function()
@@ -1412,7 +1407,7 @@ T['workspace with agent']['= starts no agent when the workspace is not created']
   press('o.hidden/fix it<Esc>=')
   eq(jj_workspaces(repo), { 'default' })
   eq(child.lua_get('_G.added'), {})
-  eq(child.lua_get('_G.notes'), { "projects: '.hidden' is not a valid workspace name" })
+  eq(child.lua_get('_G.notes'), { "projects: '.hidden' is not a valid workspace name: use a name with no '/' that doesn't start with '.' and isn't 'default'" })
 end
 
 T['workspace with agent']['the new agents count on the workspace line'] = function()

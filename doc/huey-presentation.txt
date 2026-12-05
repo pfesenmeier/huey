@@ -1,0 +1,188 @@
+                                                              *HueyPresentation*
+*huey.presentation* Present a folder of Markdown files
+
+MIT License Copyright (c) 2026 Paul Fesenmeier
+
+==============================================================================
+
+Features:
+
+- Shows a folder of Markdown files as slides, one file per slide, in a
+  floating window over the editor.
+
+- Slides are in file name order, so name them `01-intro.md`,
+  `02-problem.md`, ... Other files in the folder are left out.
+
+- Move with `l` / `<Right>` and `h` / `<Left>`, with a count to skip.
+  Close with `q` / `<Esc>`. See |HueyPresentation.config|.
+
+- Toggle the window: it comes back on the slide you left.
+
+- Each slide is read from disk when it is shown, so edits made while
+  presenting appear the next time you land on it.
+
+- A slide can start with front matter, which is not shown. It sets
+  `center` for that slide. See |HueyPresentation-front-matter|.
+
+- Slides use the `markdown` filetype, so its syntax or tree-sitter
+  highlighting, and any Markdown renderer you have, apply. Markup is
+  concealed ('conceallevel' 2).
+
+# Dependencies ~
+
+Needs no other huey module and no other plugin.
+
+# Setup ~
+
+This module needs a setup with `require('huey.presentation').setup({})`
+(replace `{}` with your `config` table). It creates the global Lua table
+`HueyPresentation`, which you can use for scripting or manually (with
+`:lua HueyPresentation.*`), and the `:HueyPresentation` command.
+
+See |HueyPresentation.config| for `config` structure and default values.
+
+The functions also work without setup, with the default config.
+
+# Commands ~
+
+- `:HueyPresentation [dir]` - toggle the presentation of `dir`, or of
+  `dir` from the config, or of the current directory.
+
+# Mappings ~
+
+The module creates no global mappings. Suggested one: >lua
+
+  vim.keymap.set('n', '<Leader>tp', function() HueyPresentation.toggle() end,
+    { desc = 'Toggle presentation' })
+<
+Inside the window, the keys in `mappings` of |HueyPresentation.config|
+are mapped for its buffer only.
+
+# Highlight groups ~
+
+The window uses `NormalFloat` and `FloatBorder`, and its title
+`FloatTitle`, like any float.
+
+------------------------------------------------------------------------------
+                                                 *HueyPresentation-front-matter*
+# Front matter ~
+
+A slide can start with a front matter block: a line `---`, `key: value`
+lines, and a closing `---` (or `...`). It is left out of the slide. >markdown
+
+  ---
+  center: true
+  ---
+
+  # Huey
+
+  Agents side by side
+<
+Keys:
+
+- `center` - `true` centers the slide in the window: each line across,
+  and the whole slide up and down when it fits. A fenced code block moves
+  as one, so its lines stay aligned. `false` shows the slide as written.
+  Without the key, `center` of |HueyPresentation.config| applies.
+
+Only `key: value` lines on one line each are read, not full YAML. `true`,
+`yes` and `on` are true; `false`, `no` and `off` are false. Other keys
+are ignored, so front matter written for other tools does no harm.
+
+Centering pads lines with virtual text, so the buffer keeps the slide as
+written. Widths are measured before Markdown is concealed, so a line with
+concealed markup sits a little left of center.
+
+------------------------------------------------------------------------------
+                                                       *HueyPresentation.config*
+                           `HueyPresentation.config`
+Module config
+
+Default values:
+MINIDOC ERROR. Parsing Lua code gave the following error:
+[string "return MiniDoc.afterlines_to_code(MiniDoc.cur..."]:3: '<eof>' expected near '#'
+
+------------------------------------------------------------------------------
+                                                      *HueyPresentation.setup()*
+                       `HueyPresentation.setup`({config})
+Module setup
+
+Parameters ~
+{config} `(table|nil)` Module config table. See |HueyPresentation.config|.
+
+Usage ~
+>lua
+  require('huey.presentation').setup() -- use default config
+  -- OR
+  require('huey.presentation').setup({ dir = '~/talks/huey' })
+<
+------------------------------------------------------------------------------
+                                                       *HueyPresentation.open()*
+                         `HueyPresentation.open`({dir})
+Opens the presentation of `dir` and shows its current slide. When `dir`
+is the folder presented last, that is the slide shown last; otherwise the
+first. Focuses the window when it is already open.
+
+Warns and opens nothing when the folder has no Markdown files.
+
+Parameters ~
+{dir} `(string|nil)` Folder of slides. Default: `dir` of
+  |HueyPresentation.config|, else the current directory.
+Return ~
+`(boolean)` opened Whether the window is open now.
+
+------------------------------------------------------------------------------
+                                                      *HueyPresentation.close()*
+                           `HueyPresentation.close`()
+Closes the window. The folder and the slide are kept for the next
+|HueyPresentation.open()| of the same folder.
+
+------------------------------------------------------------------------------
+                                                     *HueyPresentation.toggle()*
+                        `HueyPresentation.toggle`({dir})
+Closes the window when it is open, and opens it otherwise.
+Parameters ~
+{dir} `(string|nil)` Folder of slides, as for |HueyPresentation.open()|.
+
+------------------------------------------------------------------------------
+                                                    *HueyPresentation.is_open()*
+                          `HueyPresentation.is_open`()
+Whether the presentation window is open.
+Return ~
+`(boolean)`
+
+------------------------------------------------------------------------------
+                                                       *HueyPresentation.next()*
+                          `HueyPresentation.next`({n})
+Shows the slide `n` after the current one, stopping at the last. Does
+nothing when the window is closed.
+Parameters ~
+{n} `(integer|nil)` How many slides to move. Default: |v:count1|.
+
+------------------------------------------------------------------------------
+                                                       *HueyPresentation.prev()*
+                          `HueyPresentation.prev`({n})
+Shows the slide `n` before the current one, stopping at the first. Does
+nothing when the window is closed.
+Parameters ~
+{n} `(integer|nil)` How many slides to move. Default: |v:count1|.
+
+------------------------------------------------------------------------------
+                                                         *HueyPresentation.go()*
+                         `HueyPresentation.go`({index})
+Shows slide `index`, counted from 1, kept within the slides. Does nothing
+when the window is closed.
+Parameters ~
+{index} `(integer)`
+
+------------------------------------------------------------------------------
+                                                  *HueyPresentation.get_state()*
+                         `HueyPresentation.get_state`()
+The presentation as it stands, for a statusline or scripts.
+Return ~
+`(table|nil)` state `{ dir, files, index, meta }`: the folder, the
+  slide paths in order, the current slide's index and the front matter of
+  the slide shown last (`{}` without any). Nil before anything was opened.
+
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

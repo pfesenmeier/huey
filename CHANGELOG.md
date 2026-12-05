@@ -13,23 +13,46 @@
 
 - New: the `nvim-run` and `nvim-state` skills, moved out of a personal
   config, as the plugin `huey` in `claude/`. The repo is its marketplace:
-  `claude plugin install huey@huey`. See `docs/distributing-skills.md`.
+  `claude plugin install huey@huey`.
 
 ### huey.projects
 
 - Workspaces are git worktrees in a git repo, as well as jj workspaces in a
-  jj repo. The new `vcs` option sets which are used and in what order.
+  jj repo. jj is tried first, so a colocated repo uses jj.
 - Any agent, not just Claude Code, one at a time: `agent_cmd` can be a
   function from the prompt to a command, for agents that take it after a
   flag, like OpenCode's `--prompt`. Agent rows carry the `app` that reports,
   and show the `title` an agent reports through OSC 7501 before its terminal
   title.
-- `open_jjui()` is now `open_vcs_ui()`: jjui for jj, lazygit for git, set
-  with the new `vcs_ui` option. It warns on a project in no repo instead of
-  starting a program that fails.
-
+- `open_jjui()` is now `open_vcs_ui()`: jjui for jj, lazygit for git. It
+  warns on a project in no repo, or when the program isn't installed.
+- Commands are renamed `:HueyProjectAdd`, `:HueyProjectConnect`,
+  `:HueyProjectStop` and `:HueyProjectQuit`. `:ProjectBots` is removed.
+- Removed the `pinned` option: add projects with `:HueyProjectAdd`, or point
+  `store` at a file you keep.
+- Smaller API in the style of mini.nvim:
+  - `current()` returns `{ index, name, path, workspace }`, replacing
+    `current_index()`, `current_name()`, `current_workspace()` and
+    `current_label()`.
+  - `list()` returns `{ name, path }[]`, replacing `names()` and `paths()`.
+  - `agents(name, on_done)` asks every workspace at once; with `on_done` it
+    doesn't block. It replaces `collect()`, `targets()`, `all_agents()` and
+    `all_agents_async()`.
+  - `open_agent()` replaces the agent picker; `pick_bots()` and `bot_items()`
+    are removed.
+- Errors say what to do next.
+- Dropped the Windows code paths; Windows is not supported.
 - Expose the merged config as `HueyProjects.config`, and create the global
   `HueyProjects` on setup.
+
+### huey.term
+
+- `is_bot()` is now `is_agent()`.
+
+### huey.termlink
+
+- Its buffer-local mappings never replace one you made, and an empty key
+  turns one off.
 
 ### huey.explorer
 

@@ -11,7 +11,7 @@
 --- them with the built-in `:connect`.
 ---
 --- Huey is a collection of independent modules, in the style of 'mini.nvim'.
---- Each one is set up on its own, and none of them creates mappings.
+--- Each one is set up on its own, and none creates global mappings.
 ---
 --- Any agent works, one at a time. Huey starts the one `agent_cmd` names
 --- (Claude Code by default, see |HueyProjects.config|), and shows its state
@@ -51,9 +51,10 @@
 --- Optional:
 --- - 'mini.pick' - used by the pickers of |huey.projects| when set up;
 ---   |vim.ui.select()| otherwise.
---- - `jj`   - workspaces. Without it a project is only its `default` workspace.
---- - `fd`   - the folder list of |HueyProjects.pick_add()|.
---- - `jjui` - `J` in the explorer.
+--- - `jj` or `git` - workspaces. Without either a project is only its
+---   `default` workspace.
+--- - `fd` - the folder list of |HueyProjects.pick_add()|.
+--- - `jjui` or `lazygit` - `J` in the explorer.
 ---@tag huey-modules
 ---@toc_entry Modules and dependencies
 
@@ -69,9 +70,7 @@
 ---   { 'pfesenmeier/huey', lazy = false }
 --- <
 --- Then set up the modules you want: >lua
----   require('huey.projects').setup({
----     pinned = { { name = 'nvim', path = '~/nvim' } },
----   })
+---   require('huey.projects').setup()
 ---   require('huey.term').setup()
 ---   require('huey.termlink').setup()
 ---
@@ -80,6 +79,8 @@
 ---   vim.keymap.set('n', '<Leader>ew', explorer.open_workspaces, { desc = 'Workspaces' })
 ---   vim.keymap.set('n', '<Leader>ea', explorer.open_agents, { desc = 'Agents' })
 --- <
+--- Then add a project with `:HueyProjectAdd`.
+---
 --- Set up |huey.projects| and |huey.term| in your config itself, not
 --- lazily: every project server loads the same config, and it needs them to
 --- report and find agents.
@@ -101,8 +102,8 @@
 --- (e.g. |HueyProjects.config|). After setup `config` holds the result.
 ---
 --- Mappings. No module creates global mappings; each documents suggested
---- ones. Buffer-local mappings in the explorer's own buffers are the
---- exception.
+--- ones. Buffer-local mappings in a module's own buffers (the explorer, and
+--- links in terminals) are the exception, and never replace one you made.
 ---
 --- Highlighting. Modules use built-in groups (`Diagnostic*` for agent states),
 --- so they follow your color scheme without groups of their own.

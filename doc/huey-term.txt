@@ -1,0 +1,159 @@
+                                                                      *HueyTerm*
+*huey.term* Agent status in terminal buffers
+
+MIT License Copyright (c) 2026 Paul Fesenmeier
+
+==============================================================================
+
+Features:
+
+- Reads agent status from OSC 7501 escape sequences in terminal buffers,
+  and answers the probe programs send before they report. See
+  |HueyTerm-protocol|.
+
+- An icon per terminal for the tabline (|HueyTerm.get_icon()|): `∿`
+  working (a moon `○◔◑◕` with progress), `⏸` blocked, `●` done, `⊘` error,
+  `·` idle.
+
+- Notifies when an agent is done, errors, or needs input, with what it is
+  blocked on.
+
+- Tells your terminal emulator the most urgent status of all terminals, as
+  OSC 7501 of its own, so its tab can show it.
+
+- Fires `User HueyTermStatus` with `{ buf, status }` on every change, and
+  lets a task runner that owns a terminal report for it
+  (|HueyTerm.report_buf()|).
+
+# Dependencies ~
+
+Needs no other huey module and no other plugin. Not supported on Windows:
+ConPTY, which nvim's terminal runs on there, drops OSC 7501 both ways.
+
+# Setup ~
+
+This module needs a setup with `require('huey.term').setup()`. It creates
+the global Lua table `HueyTerm`, which you can use for scripting or
+manually (with `:lua HueyTerm.*`). It has no config.
+
+Show the icons in 'mini.tabline': >lua
+
+  require('mini.tabline').setup({
+    format = function(buf_id, label)
+      local icon = HueyTerm.get_icon(buf_id)
+      return MiniTabline.default_format(buf_id, label) .. (icon and icon .. ' ' or '')
+    end,
+  })
+<
+Set it up in every project server too, so |huey.projects| and
+|huey.explorer| can show agent states.
+
+------------------------------------------------------------------------------
+                                                             *HueyTerm-protocol*
+# Protocol ~
+
+A program reports its status with >
+  ESC ] 7501 ; key=value:key=value ESC \
+<
+Keys:
+- `state`    - `idle`, `working`, `done`, `blocked`, `error`, or `clear`
+              to drop the status.
+- `kind`     - why it is blocked: `permission`, `question` or `auth`.
+- `progress` - 0-100, with `working` or `blocked`.
+- `title`    - base64, what it is working on.
+- `msg`      - base64, why it is blocked.
+- `app`      - who reports, e.g. `claude-code`.
+- `id`       - a sub-record (e.g. a sub-agent). Ignored.
+
+A program sends `ESC ] 7501 ; ?` first and only reports if the terminal
+answers, so every terminal buffer answers it. Claude Code is one such
+program. Nothing here is specific to it: any agent that speaks this
+protocol gets the same icons, notifications and listing in |huey.projects|
+and |huey.explorer|. An agent that does not can be wrapped by a program
+that reports for it, or report through |HueyTerm.report_buf()|.
+
+When a terminal's process exits, a `working`, `blocked` or `idle` status
+goes, since nothing can be working any more; `done` and `error` stay until
+the buffer is wiped. A running terminal that has reported before stays an
+agent (|HueyTerm.is_agent()|) after it sends `state=clear`.
+
+------------------------------------------------------------------------------
+Class ~
+{huey.Status}
+Fields ~
+{state} `(string)`
+{kind} `(optional)` `(string)`
+{progress} `(optional)` `(integer)`
+{title} `(optional)` `(string)`
+{msg} `(optional)` `(string)`
+{app} `(optional)` `(string)`
+{started} `(integer)` epoch seconds of the first status
+{changed} `(integer)` epoch seconds the state last changed
+
+------------------------------------------------------------------------------
+                                                           *HueyTerm.get_icon()*
+                           `HueyTerm.get_icon`({buf})
+Parameters ~
+{buf} `(integer)`
+Return ~
+`(string|nil)`
+
+------------------------------------------------------------------------------
+                                                         *HueyTerm.get_status()*
+                          `HueyTerm.get_status`({buf})
+The full status of a terminal buffer, or nil when it has none.
+Parameters ~
+{buf} `(integer)`
+Return ~
+`(huey.Status)` `(optional)`
+
+------------------------------------------------------------------------------
+                                                           *HueyTerm.statuses()*
+                             `HueyTerm.statuses`()
+Every terminal buffer with a status.
+Return ~
+`(table<integer, huey.Status>)`
+
+------------------------------------------------------------------------------
+                                                           *HueyTerm.is_agent()*
+                           `HueyTerm.is_agent`({buf})
+True for a running terminal that has reported a status, even when it has no
+status right now (e.g. one that sent state=clear).
+Parameters ~
+{buf} `(number)`
+Return ~
+`(boolean)`
+
+------------------------------------------------------------------------------
+                                                         *HueyTerm.report_buf()*
+                     `HueyTerm.report_buf`({buf}, {record})
+Takes a status for terminal `buf` directly, from a caller that owns it,
+e.g. a task runner reporting its result after its job has exited. A
+terminal that sends OSC 7501 itself wins.
+Parameters ~
+{buf} `(integer)`
+{record} `(table)` OSC 7501 fields, with `title` and `msg` as plain text
+Return ~
+`(boolean)` applied
+
+------------------------------------------------------------------------------
+                                                    *HueyTerm.get_editor_icon()*
+                          `HueyTerm.get_editor_icon`()
+The most urgent status across all terminals.
+Return ~
+`(huey.Status|nil)`
+
+------------------------------------------------------------------------------
+                                                              *HueyTerm.setup()*
+                               `HueyTerm.setup`()
+Module setup
+
+Creates the global table `HueyTerm` and the autocommands that read
+statuses. Takes no config.
+
+Usage ~
+>lua
+  require('huey.term').setup()
+<
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
