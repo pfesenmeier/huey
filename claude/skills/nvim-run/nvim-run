@@ -1,0 +1,213 @@
+#!/usr/bin/env -S nvim -l
+-- Runs a command in a terminal buffer of the nvim this Claude session runs
+-- inside, so the user can watch it, and streams its output to stdout with
+-- terminal escape codes removed. Exits with the command's exit code.
+-- Usage: nvim-run <cmd> [args...]
+--
+-- Outside nvim, or when nvim can't place the run, it runs the command
+-- directly instead, so it is always safe to call.
+
+local uv = vim.uv
+
+local argv = { unpack(arg) }
+if #argv == 0 then
+  io.stderr:write('usage: nvim-run <cmd> [args...]\n')
+  os.exit(2)
+end
+
+local H = {}
+
+--- Writes output lines to stdout, flushed so a reader sees them as they come.
+H.out = function(text)
+  io.stdout:write(text)
+  io.stdout:flush()
+end
+
+--- One line of terminal output as plain text: escape codes stripped and
+--- carriage-return redraws (progress bars) reduced to what was left on screen.
+H.clean_line = function(line)
+  line = line
+    :gsub('\27%].-\7', '') -- OSC ended by BEL
+    :gsub('\27%].-\27\\', '') -- OSC ended by ST
+    :gsub('\27[P_^].-\27\\', '') -- DCS, APC, PM
+    :gsub('\27%[[0-?]*[ -/]*[@-~]', '') -- CSI
+    :gsub('\27[ -/]*[0-~]', '') -- other escapes, e.g. ESC = or ESC ( B
+    :gsub('\r+$', '') -- the pty turns \n into \r\n
+  line = line:match('([^\r]*)$')
+  return (line:gsub('[%z\1-\8\11-\31\127]', ''))
+end
+
+--- Splits `chunk` into complete lines, keeping the unfinished tail in `state`.
+H.feed = function(state, chunk, final)
+  local text = state.pending .. chunk
+  local lines = {}
+  -- position of the last newline
+  local last = text:match('.*()\n')
+  if last then
+    for line in text:sub(1, last):gmatch('([^\n]*)\n') do
+      table.insert(lines, H.clean_line(line))
+    end
+    text = text:sub(last + 1)
+  end
+  if final and text ~= '' then
+    table.insert(lines, H.clean_line(text))
+    text = ''
+  end
+  state.pending = text
+  if #lines > 0 then H.out(table.concat(lines, '\n') .. '\n') end
+end
+
+--- Runs the command here, without nvim, streaming its output.
+H.direct = function()
+  local state = { pending = '' }
+  local on_data = vim.schedule_wrap(function(_, data)
+    if data then H.feed(state, data, false) end
+  end)
+  local ok, proc = pcall(vim.system, argv, { stdout = on_data, stderr = on_data, text = true })
+  if not ok then
+    io.stderr:write(tostring(proc) .. '\n')
+    os.exit(127)
+  end
+  local res = proc:wait()
+  vim.wait(100) -- let the last scheduled output callbacks run
+  H.feed(state, '', true)
+  os.exit(res.code ~= 0 and res.code or (res.signal ~= 0 and 128 + res.signal or 0))
+end
+
+--- This process and its ancestors, so nvim can tell which terminal is Claude's.
+H.ancestors = function()
+  local pids = {}
+  local pid = vim.fn.getpid()
+  while pid and pid > 1 do
+    table.insert(pids, pid)
+    local ok, proc = pcall(vim.api.nvim_get_proc, pid)
+    pid = ok and type(proc) == 'table' and proc.ppid or nil
+  end
+  return pids
+end
+
+local server = vim.env.NVIM
+if not server or server == '' then H.direct() end
+
+local cok, chan = pcall(vim.fn.sockconnect, 'pipe', server, { rpc = true })
+if not cok or chan == 0 then H.direct() end
+
+local self_path = uv.fs_realpath(debug.getinfo(1, 'S').source:sub(2))
+local script = vim.fs.joinpath(vim.fs.dirname(self_path), 'run.lua')
+local call = function(name, opts)
+  return pcall(vim.rpcrequest, chan, 'nvim_exec_lua', 'return dofile(...)(select(2, ...))', { script, name, opts })
+end
+
+local env = vim.fn.environ()
+-- a pager would wait for keys in the terminal and hang the run
+env.PAGER = 'cat'
+env.GIT_PAGER = 'cat'
+
+local log = os.tmpname()
+local exit_file = log .. '.exit'
+local ok, res = call('start', {
+  argv = argv,
+  cwd = uv.cwd(),
+  env = env,
+  pids = H.ancestors(),
+  client_pid = vim.fn.getpid(),
+  log = log,
+})
+
+if not ok or type(res) ~= 'table' or res.fallback then
+  os.remove(log)
+  H.direct()
+end
+if res.failed then
+  os.remove(log)
+  io.stderr:write('nvim-run: ' .. res.failed .. '\n')
+  os.exit(127)
+end
+
+-- Ctrl-C or a kill from Claude Code stops the job too. If this process is
+-- killed outright, nvim's watchdog notices and stops it instead.
+local interrupted
+for name, code in pairs({ sigint = 130, sigterm = 143, sighup = 129 }) do
+  local sig = uv.new_signal()
+  sig:start(name, function() interrupted = interrupted or code end)
+end
+
+-- A run that goes quiet on a line with no newline is almost always a prompt
+-- waiting for an answer. After this long it is stopped, unless the user is
+-- looking at the run buffer. 0 turns this off.
+local input_timeout = (tonumber(vim.env.NVIM_RUN_INPUT_TIMEOUT) or 30) * 1000
+local last_data = uv.now()
+
+local state = { pending = '' }
+local fd = assert(uv.fs_open(log, 'r', 420))
+local offset = 0
+local pump = function(final)
+  while true do
+    local data = uv.fs_read(fd, 65536, offset)
+    if not data or data == '' then break end
+    offset = offset + #data
+    last_data = uv.now()
+    H.feed(state, data, false)
+  end
+  if final then H.feed(state, '', true) end
+end
+
+local read_exit = function()
+  local f = io.open(exit_file, 'r')
+  if not f then return nil end
+  local code = tonumber(f:read('*a'))
+  f:close()
+  return code
+end
+
+local code
+local last_ping = uv.now()
+while true do
+  vim.wait(100, function() return interrupted ~= nil end, 20)
+  pump(false)
+  code = read_exit()
+  if code then break end
+
+  if interrupted then
+    call('stop', { buf = res.buf })
+    vim.wait(2000, function() return read_exit() ~= nil end, 50)
+    code = interrupted
+    break
+  end
+
+  if uv.now() - last_ping > 2000 then
+    last_ping = uv.now()
+    if not pcall(vim.rpcrequest, chan, 'nvim_eval', '1') then
+      H.out('[nvim-run] lost connection to nvim\n')
+      code = 1
+      break
+    end
+
+    local prompt = H.clean_line(state.pending)
+    if input_timeout > 0 and uv.now() - last_data > input_timeout and prompt:match('%S') then
+      local vok, viewing = call('viewing', { buf = res.buf })
+      if not (vok and viewing) then
+        pump(true)
+        H.out(('[nvim-run] stopped: no output for %ds after a line with no newline, so it looks like a prompt waiting for input: "%s"\n'):format(input_timeout / 1000, prompt))
+        H.out('[nvim-run] rerun with a non-interactive flag (--yes, --no-input, CI=1), or ask the user to run it\n')
+        call('stop', { buf = res.buf })
+        vim.wait(2000, function() return read_exit() ~= nil end, 50)
+        code = 124
+        break
+      end
+    end
+  end
+end
+
+pump(true)
+uv.fs_close(fd)
+os.remove(log)
+os.remove(exit_file)
+-- the buffer is closed when the run ends, unless a window is showing it
+local vok, open = pcall(vim.rpcrequest, chan, 'nvim_buf_is_valid', res.buf)
+if vok and open then
+  H.out(('[nvim-run] exit %d (nvim buffer %d)\n'):format(code, res.buf))
+else
+  H.out(('[nvim-run] exit %d\n'):format(code))
+end
+os.exit(code)

@@ -1,0 +1,39 @@
+#!/usr/bin/env -S nvim -l
+-- Prints the state of the nvim this Claude session runs inside, over $NVIM.
+-- Usage: nvim-state [summary | lines [buf] [first] [last] | selection | diagnostics [buf|all] | quickfix]
+--
+-- Runs under `nvim -l` and talks RPC rather than using `nvim --remote-expr`,
+-- which writes terminal escape codes when its stdin is a tty.
+
+local server = vim.env.NVIM
+if not server or server == '' then
+  io.stderr:write('not running inside nvim: $NVIM is not set\n')
+  os.exit(1)
+end
+
+local self_path = vim.uv.fs_realpath(debug.getinfo(1, 'S').source:sub(2))
+local script = vim.fs.joinpath(vim.fs.dirname(self_path), 'state.lua')
+
+-- This process and its ancestors, so nvim can tell which terminal is Claude's
+local pids = {}
+local pid = vim.fn.getpid()
+while pid and pid > 1 do
+  table.insert(pids, pid)
+  local ok, proc = pcall(vim.api.nvim_get_proc, pid)
+  pid = ok and proc and proc.ppid or nil
+end
+
+local ok, chan = pcall(vim.fn.sockconnect, 'pipe', server, { rpc = true })
+if not ok or chan == 0 then
+  io.stderr:write('could not connect to nvim at ' .. server .. '\n')
+  os.exit(1)
+end
+
+-- `arg` also holds index 0 and below, which RPC cannot send
+local rok, res = pcall(vim.rpcrequest, chan, 'nvim_exec_lua', 'return dofile(...)(select(2, ...))', { script, pids, { unpack(arg) } })
+vim.fn.chanclose(chan)
+if not rok then
+  io.stderr:write(tostring(res) .. '\n')
+  os.exit(1)
+end
+io.stdout:write(res, '\n')
