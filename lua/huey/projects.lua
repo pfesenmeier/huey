@@ -21,10 +21,8 @@
 --- - Creates and removes workspaces outside the repo, in
 ---   `<workspace_dir>/<project>/<workspace>`.
 ---
---- - Starts, lists, opens and stops agents in any workspace. The agent is
----   whatever `agent_cmd` runs; one that reports through OSC 7501 (see
----   |HueyTerm-protocol|) is listed with its state. |huey.explorer| is built
----   on this.
+--- - Runs Lua in any workspace's server, with |HueyProjects.run()|.
+---   |huey.agents| and |huey.explorer| are built on this.
 ---
 --- - Pickers for workspaces and for folders to add.
 ---
@@ -50,7 +48,6 @@
 ---   `default` workspace.
 --- - `fd` for the folder list of |HueyProjects.pick_add()|. Without it and
 ---   'mini.pick', it asks for a path.
---- - |huey.term| in each server, for agent states.
 ---
 --- # Setup ~
 ---
@@ -90,7 +87,7 @@
 --- <
 --- # Limitations ~
 ---
---- - Not supported on Windows, where agent statuses can't reach nvim.
+--- - Not supported on Windows: servers listen on Unix sockets.
 --- - On macOS a socket path is capped at 104 bytes, so long project and
 ---   workspace names can fail to start a server.
 ---@tag HueyProjects
@@ -134,21 +131,6 @@ end
 --- `workspace_dir` - new workspaces go in
 --- `<workspace_dir>/<project>/<workspace>`, outside the repo, so they never
 --- show up in its own file listings.
----
---- `agent_cmd` - the agent |HueyProjects.add_agent()| starts in a new
---- terminal. A command list, to which the prompt is appended as the last
---- argument, or a function that takes the prompt and returns the command
---- list, for an agent that takes it after a flag. One agent at a time: any
---- program works, and only one that reports through OSC 7501 (see
---- |HueyTerm-protocol|) shows a state. Examples: >lua
----   -- Codex: the prompt is its last argument
----   require('huey.projects').setup({ agent_cmd = { 'codex' } })
----
----   -- OpenCode: the prompt goes after a flag
----   require('huey.projects').setup({
----     agent_cmd = function(prompt) return { 'opencode', '--prompt', prompt } end,
----   })
---- <
 HueyProjects.config = {
   -- JSON list of projects that `:HueyProjectAdd` appends to
   --minidoc_replace_start store = <stdpath('data')>/projects.json,
@@ -170,10 +152,6 @@ HueyProjects.config = {
   --minidoc_replace_start workspace_dir = <stdpath('data')>/workspaces,
   workspace_dir = vim.fn.stdpath('data') .. '/workspaces',
   --minidoc_replace_end
-
-  -- The agent: a command the prompt is appended to, or a function from the
-  -- prompt to a command
-  agent_cmd = { 'claude' },
 }
 --minidoc_afterlines_end
 
@@ -331,13 +309,14 @@ HueyProjects.ensure = function(name, ws)
 end
 
 --- Moves the UI to the server of workspace `ws` (default `default`) of
---- project `name`, starting it if needed.
+--- project `name`, starting it if needed. Does nothing more when that server
+--- is this nvim.
 ---@param name string
 ---@param ws string?
 ---@param stop_current boolean? use `:connect!`, stopping the server left behind
 HueyProjects.connect = function(name, ws, stop_current)
   local addr = HueyProjects.ensure(name, ws)
-  if not addr then return end
+  if not addr or H.is_self(addr) then return end
   vim.cmd((stop_current and 'connect! ' or 'connect ') .. vim.fn.fnameescape(addr))
 end
 
@@ -370,6 +349,41 @@ HueyProjects.quit = function()
   local target = to ~= here and all[to]
   if not target then return vim.cmd('qa') end
   HueyProjects.connect(target.project, target.workspace, true)
+end
+
+--- Runs Lua chunk `code` in the server of workspace `ws` (default `default`)
+--- of project `name`, with `args` as `...`, and returns its result. Runs it in
+--- process when that server is this nvim. The result is nil when the server
+--- is not running, does not answer within 2 seconds, or the chunk errors. Does
+--- not start the server: see |HueyProjects.ensure()|.
+---
+--- With `on_done`, returns at once and passes the result to it later, on the
+--- main loop, so a hung server can't freeze the editor. Without, waits; the
+--- wait keeps the event loop running, so requests from other servers are
+--- still answered meanwhile.
+---@param name string
+---@param ws string?
+---@param code string Lua chunk, which gets `args` as `...`
+---@param args any[]?
+---@param on_done fun(result: any)?
+---@return any
+---@usage >lua
+---   local cwd = HueyProjects.run('nvim', 'feature', 'return vim.fn.getcwd()')
+--- <
+HueyProjects.run = function(name, ws, code, args, on_done)
+  args = args or {}
+  local sock = H.sock_for(name, ws)
+  if H.is_self(sock) then
+    local ok, res = pcall(assert(loadstring(code)), unpack(args))
+    if not ok then res = nil end
+    if not on_done then return res end
+    return vim.schedule(function() on_done(res) end)
+  end
+  if on_done then return H.rpc_lua_async(sock, code, args, on_done) end
+  local done, res = false, nil
+  H.rpc_lua_async(sock, code, args, function(r) done, res = true, r end)
+  vim.wait(H.rpc_timeout_ms + 500, function() return done end, 10)
+  return res
 end
 
 -- Workspaces -----------------------------------------------------------------
@@ -427,7 +441,7 @@ HueyProjects.add_workspace = function(name, ws)
   return path
 end
 
---- Deletes workspace `ws` of project `name`: stops its server, and the
+--- Deletes workspace `ws` of project `name`: stops its server, and any
 --- agents in it, then forgets it and deletes its folder. With jj its commit
 --- is kept; with git its branch is, and a worktree with uncommitted changes
 --- is refused before anything stops. Refuses `default`, which is the
@@ -485,110 +499,10 @@ HueyProjects.open_vcs_ui = function(name, ws)
   local prog = H.vcs[kind].ui
   if vim.fn.executable(prog) == 0 then return H.notify(('`%s` is not installed'):format(prog), 'WARN') end
   if not HueyProjects.ensure(name, ws) then return end
-  if not H.run_in(name, ws, H.code_show_ui, { prog }) then
+  if not HueyProjects.run(name, ws, H.code_show_ui, { prog }) then
     return H.notify(('failed to open %s in %s'):format(prog, HueyProjects.label(name, ws)), 'ERROR')
   end
-  if not H.is_self(H.sock_for(name, ws)) then HueyProjects.connect(name, ws) end
-end
-
--- Agents ---------------------------------------------------------------------
-
----@class huey.ProjectAgent
----@field project string
----@field workspace string
----@field bufnr integer terminal buffer in that workspace's server
----@field icon string
----@field text string what it says it is working on, else its prompt
----@field prompt string? what |HueyProjects.add_agent()| started it with
----@field app string? who reports its status, e.g. `claude-code`
----@field state string? idle | working | done | blocked | error; nil before
----   its first status or once it clears it
----@field kind string? permission | question | auth, when blocked
----@field progress integer? 0-100, when working
----@field msg string? why it is blocked
----@field started integer? epoch seconds of its first status
----@field changed integer? epoch seconds its state last changed
-
---- Agents in every running server of project `name`, or of every project
---- when `name` is nil, in |HueyProjects.servers()| order. Every server is
---- asked at once, and one that does not answer within 2 seconds is left out.
----
---- With `on_done`, returns at once and passes the agents to it later, for
---- polling in the background. Without, waits and returns them.
----@param name string?
----@param on_done fun(agents: huey.ProjectAgent[])?
----@return huey.ProjectAgent[]?
-HueyProjects.agents = function(name, on_done)
-  local servers = vim.tbl_filter(function(s) return not name or s.project == name end, HueyProjects.servers())
-  local results, pending, out = {}, #servers, nil
-  local finish = function()
-    out = {}
-    for i, s in ipairs(servers) do
-      H.add_agent_rows(out, s.project, s.workspace, results[i] or {})
-    end
-    if on_done then on_done(out) end
-  end
-
-  if pending == 0 then
-    if on_done then return vim.schedule(finish) end
-    finish()
-    return out
-  end
-  for i, s in ipairs(servers) do
-    local got = function(res)
-      results[i] = res
-      pending = pending - 1
-      if pending == 0 then finish() end
-    end
-    local sock = H.sock_for(s.project, s.workspace)
-    if H.is_self(sock) then
-      local ok, res = pcall(assert(loadstring(H.code_list_agents)))
-      vim.schedule(function() got(ok and res or nil) end)
-    else
-      H.rpc_lua_async(sock, H.code_list_agents, {}, got)
-    end
-  end
-  if on_done then return end
-  vim.wait(H.rpc_timeout_ms + 500, function() return out ~= nil end, 10)
-  return out or {}
-end
-
---- Starts the agent (`agent_cmd` of |HueyProjects.config| with `prompt`) in
---- a terminal of the server of workspace `ws` of project `name`, starting
---- the server if needed. The server's windows stay as they are.
----@param name string
----@param ws string
----@param prompt string
----@return integer? bufnr of the terminal in that server
-HueyProjects.add_agent = function(name, ws, prompt)
-  local cmd, err = H.agent_cmd(prompt)
-  if not cmd then return H.notify(err, 'ERROR') end
-  if not HueyProjects.ensure(name, ws) then return end
-  local buf = H.run_in(name, ws, H.code_start_agent, { cmd, prompt })
-  if not buf then H.notify(('failed to start an agent in %s'):format(HueyProjects.label(name, ws)), 'ERROR') end
-  return buf
-end
-
---- Deletes terminal `bufnr` in the server of workspace `ws` of project `name`,
---- which stops the agent in it.
----@param name string
----@param ws string
----@param bufnr integer
----@return boolean? true when the terminal is gone
-HueyProjects.remove_agent = function(name, ws, bufnr)
-  local ok = H.run_in(name, ws, H.code_remove_agent, { bufnr })
-  if not ok then H.notify(('failed to stop an agent in %s'):format(HueyProjects.label(name, ws)), 'ERROR') end
-  return ok
-end
-
---- Shows terminal `bufnr` in the server of workspace `ws` of project `name`,
---- then moves the UI there when it is another server.
----@param name string
----@param ws string
----@param bufnr integer
-HueyProjects.open_agent = function(name, ws, bufnr)
-  H.run_in(name, ws, 'vim.cmd.buffer(...)', { bufnr })
-  if not H.is_self(H.sock_for(name, ws)) then HueyProjects.connect(name, ws) end
+  HueyProjects.connect(name, ws)
 end
 
 -- Pickers --------------------------------------------------------------------
@@ -673,62 +587,6 @@ H.store_cache = {}
 H.fd_cmd = { 'fd', '--type=directory', '--max-depth=4', '--exclude=Library', '--exclude=node_modules' }
 
 -- Lua run inside a server. Each gets its arguments as `...`.
-
--- Terminals with a status icon (see |huey.term|), plus running ones that
--- reported a status before but have none now, and running ones
--- `HueyProjects.add_agent()` started that have not reported yet. Runs of the
--- nvim-run skill report a status too, but they are no agents.
-H.code_list_agents = [[
-  local term = rawget(_G, 'HueyTerm')
-  local out = {}
-  for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_valid(b) and vim.bo[b].buftype == 'terminal' and not vim.b[b].nvim_run then
-      local prompt = vim.b[b].huey_prompt
-      local running = vim.fn.jobwait({ vim.bo[b].channel }, 0)[1] == -1
-      local icon = term and (term.get_icon(b) or (term.is_agent(b) and '·'))
-        or (prompt and running and '·')
-      if icon then
-        out[#out + 1] = {
-          bufnr = b,
-          name = vim.api.nvim_buf_get_name(b),
-          icon = icon,
-          title = vim.b[b].term_title,
-          prompt = prompt,
-          program = vim.b[b].huey_program,
-          status = term and term.get_status(b),
-        }
-      end
-    end
-  end
-  return out
-]]
-
--- Starts `cmd` in a new terminal buffer without showing it. The prompt is kept
--- so the agent can be listed before it reports a status.
-H.code_start_agent = [[
-  local cmd, prompt = ...
-  local buf = vim.api.nvim_create_buf(true, false)
-  vim.api.nvim_buf_call(buf, function() vim.fn.jobstart(cmd, { term = true }) end)
-  vim.b[buf].huey_prompt = prompt
-  -- a terminal title that is only this says nothing
-  vim.b[buf].huey_program = vim.fs.basename(cmd[1])
-  return buf
-]]
-
--- Neovim quietly keeps a buffer that is in the last regular window while a
--- float is focused, as when the explorer is open, so every window moves off it
--- first.
-H.code_remove_agent = [[
-  local buf = ...
-  if not vim.api.nvim_buf_is_valid(buf) then return true end
-  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    local alt = vim.api.nvim_win_call(win, function() return vim.fn.bufnr('#') end)
-    if alt <= 0 or alt == buf or vim.fn.buflisted(alt) == 0 then alt = vim.api.nvim_create_buf(true, false) end
-    vim.api.nvim_win_set_buf(win, alt)
-  end
-  vim.api.nvim_buf_delete(buf, { force = true })
-  return not vim.api.nvim_buf_is_valid(buf)
-]]
 
 -- Shows the first running terminal of program `prog`. Failing that, one a
 -- session restored but nobody has entered yet: such a buffer keeps its
@@ -967,23 +825,6 @@ H.rpc_lua_async = function(sock, code, args, on_done)
   end)
 end
 
--- Runs a Lua chunk in the server of workspace `ws` of project `name`, in
--- process when that is this one, and returns its result. Nil when the server
--- is unreachable or the chunk errors. The wait keeps the event loop running,
--- so requests from other servers are still answered meanwhile.
-H.run_in = function(name, ws, code, args)
-  args = args or {}
-  local sock = H.sock_for(name, ws)
-  if H.is_self(sock) then
-    local ok, res = pcall(assert(loadstring(code)), unpack(args))
-    return ok and res or nil
-  end
-  local done, res = false, nil
-  H.rpc_lua_async(sock, code, args, function(r) done, res = true, r end)
-  vim.wait(H.rpc_timeout_ms + 500, function() return done end, 10)
-  return res
-end
-
 -- Workspaces -----------------------------------------------------------------
 
 -- Runs `cmd` in `cwd`. Returns stdout, or nil and the error when it fails or
@@ -1079,62 +920,6 @@ H.find_workspace = function(name, ws)
   local found = vim.iter(HueyProjects.workspaces(name) or {}):find(function(w) return w.name == ws end)
   if not found then H.notify(("%s has no workspace '%s'"):format(name, ws), 'ERROR') end
   return found
-end
-
--- Agents ---------------------------------------------------------------------
-
--- The command that starts the agent with `prompt`, or nil and why not
-H.agent_cmd = function(prompt)
-  local spec = HueyProjects.config.agent_cmd
-  if type(spec) == 'function' then
-    local ok, cmd = pcall(spec, prompt)
-    if not ok then return nil, 'agent_cmd failed: ' .. cmd end
-    if type(cmd) ~= 'table' or #cmd == 0 then return nil, 'agent_cmd returned no command' end
-    return cmd
-  end
-  if type(spec) ~= 'table' or #spec == 0 then
-    return nil, "agent_cmd is not set: set it in require('huey.projects').setup()"
-  end
-  return vim.list_extend(vim.deepcopy(spec), { prompt })
-end
-
--- What an agent says it is working on, or nil when it says nothing useful:
--- the `title` of its status, else its terminal title. A title that leads with
--- a state glyph, as Claude Code's do, has the glyph dropped, since it repeats
--- the status icon. A title that is only the program's name says nothing.
-H.summary = function(b)
-  local status = b.status or {}
-  if status.title and vim.trim(status.title) ~= '' then return vim.trim(status.title) end
-  local title = b.title
-  if not title or title:match('^term://') then return nil end
-  title = vim.trim((title:gsub('^[\128-\255]+%s+', '')))
-  for _, n in pairs({ '', 'Claude Code', b.program, status.app }) do
-    if title:lower() == n:lower() then return nil end
-  end
-  return title
-end
-
--- Appends the agents `H.code_list_agents` found in a server to `out`
-H.add_agent_rows = function(out, name, ws, agents)
-  for _, b in ipairs(agents) do
-    local status = b.status or {}
-    out[#out + 1] = {
-      project = name,
-      workspace = ws,
-      bufnr = b.bufnr,
-      icon = b.icon,
-      text = H.summary(b) or b.prompt or vim.fn.fnamemodify(b.name, ':~'),
-      prompt = b.prompt,
-      app = status.app,
-      state = status.state,
-      kind = status.kind,
-      progress = status.progress,
-      msg = status.msg,
-      started = status.started,
-      changed = status.changed,
-    }
-  end
-  return out
 end
 
 -- Pickers --------------------------------------------------------------------

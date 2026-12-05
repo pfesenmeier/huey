@@ -14,7 +14,7 @@
 --- Each one is set up on its own, and none creates global mappings.
 ---
 --- Any agent works, one at a time. Huey starts the one `agent_cmd` names
---- (Claude Code by default, see |HueyProjects.config|), and shows its state
+--- (Claude Code by default, see |HueyAgents.config|), and shows its state
 --- when it reports it through the agent status protocol, OSC 7501
 --- (|HueyTerm-protocol|).
 ---
@@ -28,8 +28,10 @@
 --- # Modules ~
 ---
 --- - |huey.projects| - one nvim server per workspace of each project, moved
----   between with `:connect`. Creates and removes workspaces and starts agents
----   in them. The workspace module.
+---   between with `:connect`. Creates and removes workspaces. The workspace
+---   module.
+--- - |huey.agents|   - starts, lists and stops agents in the servers of
+---   |huey.projects|. The agent module.
 --- - |huey.explorer| - floating panes of projects, workspaces and agents,
 ---   edited like 'mini.files'. Shows what every agent in every server is doing.
 --- - |huey.term|     - agent status from OSC 7501 in terminal buffers, for the
@@ -42,8 +44,9 @@
 --- Needs Neovim 0.12 or later, for `:connect`. Needs no other plugin.
 ---
 --- Between modules:
---- - |huey.explorer| requires |huey.projects|.
---- - |huey.projects| and |huey.explorer| show an agent's state only when
+--- - |huey.agents| requires |huey.projects|.
+--- - |huey.explorer| requires |huey.projects| and |huey.agents|.
+--- - |huey.agents| and |huey.explorer| show an agent's state only when
 ---   |huey.term| is set up in the server it runs in.
 --- - |huey.term|, |huey.termlink| and |huey.presentation| need no other huey
 ---   module.

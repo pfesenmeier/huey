@@ -23,6 +23,19 @@ T['sets up alone']['without other modules'] = function(name)
   eq(child.lua_get('package.loaded["huey.explorer"] == nil'), true)
 end
 
+T['agents sets up with only projects'] = function()
+  child.lua('require("huey.agents").setup()')
+  eq(child.lua_get('type(HueyAgents.list)'), 'function')
+  eq(child.lua_get('package.loaded["mini.pick"] == nil'), true)
+  eq(child.lua_get('package.loaded["huey.explorer"] == nil'), true)
+  eq(child.lua_get('package.loaded["huey.term"] == nil'), true)
+end
+
+T['projects does not load agents'] = function()
+  child.lua('require("huey.projects").setup(...)', { { store = vim.fn.tempname() } })
+  eq(child.lua_get('package.loaded["huey.agents"] == nil'), true)
+end
+
 T['explorer loads without setup'] = function()
   eq(child.lua_get('type(require("huey.explorer"))'), 'table')
 end

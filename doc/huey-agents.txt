@@ -1,0 +1,147 @@
+                                                                    *HueyAgents*
+*huey.agents* Start, list and stop agents in any workspace
+
+MIT License Copyright (c) 2026 Paul Fesenmeier
+
+==============================================================================
+
+Features:
+
+- Starts an agent in a new terminal of any workspace's server, starting the
+  server if needed, without changing what that server shows. The agent is
+  whatever `agent_cmd` runs.
+
+- Lists the agents in every running server with the state each reports
+  through OSC 7501 (see |HueyTerm-protocol|). Every server is asked at once,
+  and, for polling, without blocking.
+
+- Shows an agent's terminal and moves the UI to its server. Stops an agent
+  by deleting its terminal.
+
+|huey.explorer| is built on this.
+
+# Concepts ~
+
+- Agent: a terminal buffer in a project server that reports a status
+  through |huey.term|, or reported one before, or that |HueyAgents.add()|
+  started and is still running. Runs of the nvim-run skill report a status
+  too, but are no agents.
+- One kind of agent at a time: every agent is started with `agent_cmd`. Any
+  program works, and one that reports through OSC 7501 shows a state.
+
+# Dependencies ~
+
+- |huey.projects|, for the servers agents run in. Set it up first with
+  |HueyProjects.setup()|.
+- |huey.term| in each server, for agent states. Without it only the agents
+  |HueyAgents.add()| started are listed, with no state.
+
+# Setup ~
+
+This module works without setup, with the default `config`. Call
+`require('huey.agents').setup({})` (replace `{}` with your `config` table)
+to change it. Setup also creates the global Lua table `HueyAgents`, for
+use with `:lua HueyAgents.*`.
+
+See |HueyAgents.config| for `config` structure and default values.
+
+It creates no commands and no mappings.
+
+# Limitations ~
+
+- Not supported on Windows, where agent statuses can't reach nvim.
+
+------------------------------------------------------------------------------
+                                                            *HueyAgents.setup()*
+                          `HueyAgents.setup`({config})
+Module setup
+
+Parameters ~
+{config} `(table|nil)` Module config table. See |HueyAgents.config|.
+
+Usage ~
+>lua
+  require('huey.agents').setup() -- use default config
+  -- OR
+  require('huey.agents').setup({}) -- replace {} with your config table
+<
+------------------------------------------------------------------------------
+                                                             *HueyAgents.config*
+                              `HueyAgents.config`
+Module config
+
+Default values:
+MINIDOC ERROR. Parsing Lua code gave the following error:
+[string "return MiniDoc.afterlines_to_code(MiniDoc.cur..."]:3: '<eof>' expected near '#'
+
+------------------------------------------------------------------------------
+Class ~
+{huey.Agent}
+Fields ~
+{project} `(string)`
+{workspace} `(string)`
+{bufnr} `(integer)` terminal buffer in that workspace's server
+{icon} `(string)`
+{text} `(string)` what it says it is working on, else its prompt
+{prompt} `(string?)` what |HueyAgents.add()| started it with
+{app} `(string?)` who reports its status, e.g. `claude-code`
+{state} `(string?)` idle | working | done | blocked | error; nil before
+  its first status or once it clears it
+{kind} `(string?)` permission | question | auth, when blocked
+{progress} `(integer?)` 0-100, when working
+{msg} `(string?)` why it is blocked
+{started} `(integer?)` epoch seconds of its first status
+{changed} `(integer?)` epoch seconds its state last changed
+
+------------------------------------------------------------------------------
+                                                             *HueyAgents.list()*
+                    `HueyAgents.list`({project}, {on_done})
+Agents in every running server of project `project`, or of every project
+when `project` is nil, in |HueyProjects.servers()| order. Every server is
+asked at once, and one that does not answer within 2 seconds is left out.
+
+With `on_done`, returns at once and passes the agents to it later, for
+polling in the background. Without, waits and returns them.
+Parameters ~
+{project} `(string?)`
+{on_done} `(fun(agents: huey.Agent[])?)`
+Return ~
+`(huey.Agent[])` `(optional)`
+
+------------------------------------------------------------------------------
+                                                              *HueyAgents.add()*
+                  `HueyAgents.add`({project}, {ws}, {prompt})
+Starts the agent (`agent_cmd` of |HueyAgents.config| with `prompt`) in a
+new terminal of the server of workspace `ws` of project `project`,
+starting the server if needed. The server's windows stay as they are.
+Parameters ~
+{project} `(string)`
+{ws} `(string)`
+{prompt} `(string)`
+Return ~
+`(integer)` `(optional)` bufnr of the terminal in that server
+
+------------------------------------------------------------------------------
+                                                           *HueyAgents.remove()*
+                 `HueyAgents.remove`({project}, {ws}, {bufnr})
+Deletes terminal `bufnr` in the server of workspace `ws` of project
+`project`, which stops the agent in it.
+Parameters ~
+{project} `(string)`
+{ws} `(string)`
+{bufnr} `(integer)`
+Return ~
+`(boolean)` `(optional)` true when the terminal is gone
+
+------------------------------------------------------------------------------
+                                                             *HueyAgents.open()*
+                  `HueyAgents.open`({project}, {ws}, {bufnr})
+Shows terminal `bufnr` in the server of workspace `ws` of project
+`project`, then moves the UI there when it is another server.
+Parameters ~
+{project} `(string)`
+{ws} `(string)`
+{bufnr} `(integer)`
+
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

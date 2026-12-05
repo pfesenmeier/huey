@@ -27,6 +27,8 @@
 ---
 --- - |huey.projects|, for the projects, workspaces and servers. Set it up first
 ---   with |HueyProjects.setup()|; the explorer reads its config.
+--- - |huey.agents|, for the agents. It needs no setup unless you change
+---   `agent_cmd` (see |HueyAgents.config|).
 --- - |huey.term| in every project server, for agent states. Without it agent
 ---   panes list only the agents the explorer started, with no state.
 --- - `jj` or `git` for workspaces, and `jjui` or `lazygit` for `J`.
@@ -130,7 +132,7 @@
 --- - Rename a line: delete the old workspace and create the new one.
 ---
 --- Agents pane of one workspace:
---- - Add a line: start `agent_cmd` (see |HueyProjects.config|) with the line
+--- - Add a line: start `agent_cmd` (see |HueyAgents.config|) with the line
 ---   as its prompt, in a new terminal of that workspace's server, starting
 ---   the server if needed. What the server shows does not change. The agent is listed with its prompt until it reports a
 ---   status.
@@ -234,6 +236,7 @@
 ---@tag HueyExplorer-architecture
 
 local projects = require('huey.projects')
+local agents = require('huey.agents')
 local status = require('huey.status')
 
 local HueyExplorer = {}
@@ -422,7 +425,7 @@ end
 --- when there is no server. Marks on a line are hidden when it is deleted,
 --- rather than moving to the next line, and come back if the delete is undone.
 --- @param running boolean
---- @param agents huey.ProjectAgent[]
+--- @param agents huey.Agent[]
 H.glyph = function(buf, lnum, running, agents)
   local counts = H.counts(agents)
   local state = vim.iter(status.states):find(function(s) return counts[s] end)
@@ -437,7 +440,7 @@ end
 
 --- Re-reads every agent from the running servers.
 H.fetch = function()
-  H.all = projects.agents()
+  H.all = agents.list()
   H.status_count = #H.all
 end
 
@@ -445,7 +448,7 @@ end
 --- given, or of every project when `project` is nil.
 --- @param project string?
 --- @param workspace string?
---- @return huey.ProjectAgent[]
+--- @return huey.Agent[]
 H.agents_in = function(project, workspace)
   return vim.tbl_filter(function(g)
     return (project == nil or g.project == project)
@@ -455,7 +458,7 @@ end
 
 --- How many of `agents` are in each state. An agent with no status yet
 --- counts as idle.
---- @param agents huey.ProjectAgent[]
+--- @param agents huey.Agent[]
 --- @return table<string, integer>
 H.counts = function(agents)
   local counts = {}
@@ -469,7 +472,7 @@ end
 --- The tally columns of a pane whose lines count `rows` of agents: one per
 --- state some line has, most urgent first, as wide as its widest count, e.g.
 --- `⏸12`.
---- @param rows huey.ProjectAgent[][]
+--- @param rows huey.Agent[][]
 --- @return { state: string, width: integer }[]
 H.tally_columns = function(rows)
   local widths = {}
@@ -490,7 +493,7 @@ end
 --- `H.tally_columns()`), e.g. `⏸1 ∿2`. A state `agents` don't have is left
 --- blank, so the counts line up with those on other lines. An agent with no
 --- status yet counts as idle.
---- @param agents huey.ProjectAgent[]
+--- @param agents huey.Agent[]
 --- @param columns { state: string, width: integer }[]
 --- @return string[][]
 H.tally = function(agents, columns)
@@ -510,7 +513,7 @@ end
 --- and after it the tally of its agents and then its path. The text is padded
 --- to `layout.text` cells and the tally laid out in `layout.tally`, so every
 --- line's tally and path line up. Returns the width the line takes.
---- @param row { text: string, running: boolean, current: boolean, agents: huey.ProjectAgent[], path: string }
+--- @param row { text: string, running: boolean, current: boolean, agents: huey.Agent[], path: string }
 --- @param layout { text: integer, tally: { state: string, width: integer }[] }
 H.decorate = function(buf, lnum, row, layout)
   H.glyph(buf, lnum, row.running, row.agents)
@@ -531,7 +534,7 @@ end
 
 --- Marks every line of `buf` from `rows`, as `H.decorate()` does, with the
 --- tallies and paths lined up in columns. Returns the width of the widest line.
---- @param rows { text: string, running: boolean, current: boolean, agents: huey.ProjectAgent[], path: string }[]
+--- @param rows { text: string, running: boolean, current: boolean, agents: huey.Agent[], path: string }[]
 --- @return integer
 H.mark_rows = function(buf, rows)
   vim.api.nvim_buf_clear_namespace(buf, H.ns, 0, -1)
@@ -867,7 +870,7 @@ H.plan_workspaces = function(ws)
       if not projects.add_workspace(ws.project, name) then failed[name] = true end
     end
     for _, s in ipairs(start) do
-      if not failed[s[1]] then projects.add_agent(ws.project, s[1], s[2]) end
+      if not failed[s[1]] then agents.add(ws.project, s[1], s[2]) end
     end
     -- an agent pane over a removed workspace lists nothing that still exists
     local a = H.agents
@@ -1026,7 +1029,7 @@ end
 --- has been in that state, how long it has been running, and the workspace it
 --- runs in when `widths.workspace` is set. Padded to `widths` so the lines
 --- below each other line up.
---- @param g huey.ProjectAgent
+--- @param g huey.Agent
 --- @param widths { state: integer, workspace: integer? }
 --- @param now integer epoch seconds
 --- @return [string, string][] chunks
@@ -1047,7 +1050,7 @@ H.agent_columns = function(g, widths, now)
 end
 
 --- Why `g` is blocked on one line, or '' when it is not blocked.
---- @param g huey.ProjectAgent
+--- @param g huey.Agent
 --- @return string
 H.blocked_msg = function(g)
   if g.state ~= 'blocked' or not g.msg then return '' end
@@ -1058,7 +1061,7 @@ end
 --- started with once that differs from the line. Padded to `widths.line` and
 --- `widths.msg` so they line up with the other agents' columns. Empty when
 --- there is neither.
---- @param g huey.ProjectAgent
+--- @param g huey.Agent
 --- @param widths { line: integer, msg: integer }
 --- @return [string, string][] chunks
 H.agent_details = function(g, widths)
@@ -1149,7 +1152,7 @@ end
 
 --- The agent on the cursor line, unless the line was edited since it was
 --- listed.
---- @return huey.ProjectAgent?
+--- @return huey.Agent?
 H.agent_under_cursor = function()
   local a = H.agents
   if not H.is_open(a.win) then return end
@@ -1210,10 +1213,10 @@ H.plan_agents = function(a)
   end
   local apply = function()
     for _, g in ipairs(removed) do
-      projects.remove_agent(g.project, g.workspace, g.bufnr)
+      agents.remove(g.project, g.workspace, g.bufnr)
     end
     for _, prompt in ipairs(create) do
-      projects.add_agent(a.project, a.workspace, prompt)
+      agents.add(a.project, a.workspace, prompt)
     end
   end
   return { what = 'agents of ' .. a.label, changes = changes, apply = apply }
@@ -1226,7 +1229,7 @@ H.open_agent = function()
   if not agent then return end
   H.close()
   vim.schedule(
-    function() projects.open_agent(agent.project, agent.workspace, agent.bufnr) end
+    function() agents.open(agent.project, agent.workspace, agent.bufnr) end
   )
 end
 
@@ -1479,9 +1482,9 @@ H.status_fetching = false
 H.status_fetch = function()
   if H.status_fetching then return end
   H.status_fetching = true
-  projects.agents(nil, function(agents)
+  agents.list(nil, function(list)
     H.status_fetching = false
-    local n = #agents
+    local n = #list
     if n == H.status_count then return end
     H.status_count = n
     vim.cmd.redrawstatus({ bang = true })

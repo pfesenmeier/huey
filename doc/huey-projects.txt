@@ -22,10 +22,8 @@ Features:
 - Creates and removes workspaces outside the repo, in
   `<workspace_dir>/<project>/<workspace>`.
 
-- Starts, lists, opens and stops agents in any workspace. The agent is
-  whatever `agent_cmd` runs; one that reports through OSC 7501 (see
-  |HueyTerm-protocol|) is listed with its state. |huey.explorer| is built
-  on this.
+- Runs Lua in any workspace's server, with |HueyProjects.run()|.
+  |huey.agents| and |huey.explorer| are built on this.
 
 - Pickers for workspaces and for folders to add.
 
@@ -51,7 +49,6 @@ Needs no other huey module and no other plugin.
   `default` workspace.
 - `fd` for the folder list of |HueyProjects.pick_add()|. Without it and
   'mini.pick', it asks for a path.
-- |huey.term| in each server, for agent states.
 
 # Setup ~
 
@@ -91,7 +88,7 @@ The module creates no mappings. Suggested ones: >lua
 <
 # Limitations ~
 
-- Not supported on Windows, where agent statuses can't reach nvim.
+- Not supported on Windows: servers listen on Unix sockets.
 - On macOS a socket path is capped at 104 bytes, so long project and
   workspace names can fail to start a server.
 
@@ -204,7 +201,8 @@ Return ~
                                                         *HueyProjects.connect()*
               `HueyProjects.connect`({name}, {ws}, {stop_current})
 Moves the UI to the server of workspace `ws` (default `default`) of
-project `name`, starting it if needed.
+project `name`, starting it if needed. Does nothing more when that server
+is this nvim.
 Parameters ~
 {name} `(string)`
 {ws} `(string?)`
@@ -228,6 +226,31 @@ stops the server it leaves. With no other server running there is
 nowhere to go, so it just quits. An nvim that is no project server moves
 to the first.
 
+------------------------------------------------------------------------------
+                                                            *HueyProjects.run()*
+          `HueyProjects.run`({name}, {ws}, {code}, {args}, {on_done})
+Runs Lua chunk `code` in the server of workspace `ws` (default `default`)
+of project `name`, with `args` as `...`, and returns its result. Runs it in
+process when that server is this nvim. The result is nil when the server
+is not running, does not answer within 2 seconds, or the chunk errors. Does
+not start the server: see |HueyProjects.ensure()|.
+
+With `on_done`, returns at once and passes the result to it later, on the
+main loop, so a hung server can't freeze the editor. Without, waits; the
+wait keeps the event loop running, so requests from other servers are
+still answered meanwhile.
+Parameters ~
+{name} `(string)`
+{ws} `(string?)`
+{code} `(string)` Lua chunk, which gets `args` as `...`
+{args} `(any[]?)`
+{on_done} `(fun(result: any)?)`
+Return ~
+`(any)`
+Usage ~
+>lua
+  local cwd = HueyProjects.run('nvim', 'feature', 'return vim.fn.getcwd()')
+<
 ------------------------------------------------------------------------------
                                                             *HueyProjects.vcs()*
                            `HueyProjects.vcs`({name})
@@ -265,7 +288,7 @@ Return ~
 ------------------------------------------------------------------------------
                                                *HueyProjects.remove_workspace()*
                  `HueyProjects.remove_workspace`({name}, {ws})
-Deletes workspace `ws` of project `name`: stops its server, and the
+Deletes workspace `ws` of project `name`: stops its server, and any
 agents in it, then forgets it and deletes its folder. With jj its commit
 is kept; with git its branch is, and a worktree with uncommitted changes
 is refused before anything stops. Refuses `default`, which is the
@@ -285,75 +308,6 @@ starting one if there is none, then moves the UI there.
 Parameters ~
 {name} `(string)`
 {ws} `(string?)`
-
-------------------------------------------------------------------------------
-Class ~
-{huey.ProjectAgent}
-Fields ~
-{project} `(string)`
-{workspace} `(string)`
-{bufnr} `(integer)` terminal buffer in that workspace's server
-{icon} `(string)`
-{text} `(string)` what it says it is working on, else its prompt
-{prompt} `(string?)` what |HueyProjects.add_agent()| started it with
-{app} `(string?)` who reports its status, e.g. `claude-code`
-{state} `(string?)` idle | working | done | blocked | error; nil before
-  its first status or once it clears it
-{kind} `(string?)` permission | question | auth, when blocked
-{progress} `(integer?)` 0-100, when working
-{msg} `(string?)` why it is blocked
-{started} `(integer?)` epoch seconds of its first status
-{changed} `(integer?)` epoch seconds its state last changed
-
-------------------------------------------------------------------------------
-                                                         *HueyProjects.agents()*
-                    `HueyProjects.agents`({name}, {on_done})
-Agents in every running server of project `name`, or of every project
-when `name` is nil, in |HueyProjects.servers()| order. Every server is
-asked at once, and one that does not answer within 2 seconds is left out.
-
-With `on_done`, returns at once and passes the agents to it later, for
-polling in the background. Without, waits and returns them.
-Parameters ~
-{name} `(string?)`
-{on_done} `(fun(agents: huey.ProjectAgent[])?)`
-Return ~
-`(huey.ProjectAgent[])` `(optional)`
-
-------------------------------------------------------------------------------
-                                                      *HueyProjects.add_agent()*
-                `HueyProjects.add_agent`({name}, {ws}, {prompt})
-Starts the agent (`agent_cmd` of |HueyProjects.config| with `prompt`) in
-a terminal of the server of workspace `ws` of project `name`, starting
-the server if needed. The server's windows stay as they are.
-Parameters ~
-{name} `(string)`
-{ws} `(string)`
-{prompt} `(string)`
-Return ~
-`(integer)` `(optional)` bufnr of the terminal in that server
-
-------------------------------------------------------------------------------
-                                                   *HueyProjects.remove_agent()*
-               `HueyProjects.remove_agent`({name}, {ws}, {bufnr})
-Deletes terminal `bufnr` in the server of workspace `ws` of project `name`,
-which stops the agent in it.
-Parameters ~
-{name} `(string)`
-{ws} `(string)`
-{bufnr} `(integer)`
-Return ~
-`(boolean)` `(optional)` true when the terminal is gone
-
-------------------------------------------------------------------------------
-                                                     *HueyProjects.open_agent()*
-                `HueyProjects.open_agent`({name}, {ws}, {bufnr})
-Shows terminal `bufnr` in the server of workspace `ws` of project `name`,
-then moves the UI there when it is another server.
-Parameters ~
-{name} `(string)`
-{ws} `(string)`
-{bufnr} `(integer)`
 
 ------------------------------------------------------------------------------
                                                            *HueyProjects.pick()*
