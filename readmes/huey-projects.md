@@ -40,9 +40,16 @@ page for installation, dependencies and common design principles.
 | `:HueyProjectConnect <workspace>` | Move your UI to a workspace, starting its nvim if needed |
 | `:HueyProjectStop <workspace>` | Stop a workspace's nvim, or every one of a project |
 | `:HueyProjectQuit` | Stop this workspace's nvim and move to the next running one |
+| `:HueyProjectRemove <project>` | Drop a project from the list, stopping its nvims |
+| `:HueyProjectAddWorkspace[!] <workspace>` | Create a workspace; with `!` move your UI to it |
+| `:HueyProjectRemoveWorkspace <workspace>` | Stop a workspace's nvim and delete its folder |
+| `:HueyProjectVcs [workspace]` | Show jjui or lazygit in a workspace, the current one by default |
 
 Name a workspace `<project>/<workspace>` (`app/login`), or just `<project>`
 for its `default` one.
+The two workspace commands also take a bare workspace name for one in the
+current project: `:HueyProjectAddWorkspace login`. None of them needs
+[huey.explorer](huey-explorer.md).
 
 ## Workspaces: jj or git
 

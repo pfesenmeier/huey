@@ -785,4 +785,69 @@ T['git']['a colocated jj repo uses jj'] = function()
   eq(child.lua_get([[_G.projects.vcs('alpha')]]), 'jj')
 end
 
+T['commands'] = new_set()
+
+T['commands']['HueyProjectRemove drops a project'] = function()
+  setup_ws({})
+  child.lua('_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end')
+  child.cmd('HueyProjectRemove beta')
+  eq(names(), { 'alpha', 'gamma', 'delta' })
+  eq(child.lua_get('_G.notes'), { "projects: removed 'beta'" })
+end
+
+T['commands']['HueyProjectAddWorkspace creates a workspace by label'] = function()
+  local root, repo = setup_git()
+  child.cmd('HueyProjectAddWorkspace alpha/three')
+  eq(git_worktrees(repo), { 'default', 'one', 'three', 'two' })
+  eq(vim.fn.isdirectory(root .. '/workspaces/alpha/three'), 1)
+  eq(connected(), {})
+  eq(child.lua_get('_G.notes'), { 'projects: created alpha/three' })
+end
+
+T['commands']['HueyProjectAddWorkspace! connects to it'] = function()
+  setup_git()
+  child.cmd('HueyProjectAddWorkspace! alpha/three')
+  eq(connected(), { 'alpha/three' })
+end
+
+T['commands']['HueyProjectAddWorkspace takes a bare name in the current project'] = function()
+  local _, repo = setup_git()
+  child.fn.chdir(repo)
+  child.cmd('HueyProjectAddWorkspace three')
+  eq(git_worktrees(repo), { 'default', 'one', 'three', 'two' })
+end
+
+T['commands']['HueyProjectAddWorkspace refuses a bare name outside any project'] = function()
+  local root, repo = setup_git()
+  child.fn.chdir(root .. '/elsewhere')
+  child.cmd('HueyProjectAddWorkspace three')
+  eq(git_worktrees(repo), { 'default', 'one', 'two' })
+  eq(child.lua_get('_G.notes'), { "projects: this nvim is in no project: name the workspace '<project>/three'" })
+end
+
+T['commands']['HueyProjectRemoveWorkspace deletes a workspace'] = function()
+  local root, repo = setup_git()
+  child.cmd('HueyProjectRemoveWorkspace alpha/one')
+  eq(git_worktrees(repo), { 'default', 'two' })
+  eq(vim.fn.isdirectory(root .. '/workspaces/alpha/one'), 0)
+  eq(child.lua_get('_G.notes'), { 'projects: removed alpha/one' })
+end
+
+T['commands']['complete workspaces'] = function()
+  setup_git()
+  local complete = function(cmd) return child.fn.getcompletion(cmd .. ' ', 'cmdline') end
+  eq(complete('HueyProjectRemoveWorkspace'), { 'alpha/one', 'alpha/two' })
+  eq(complete('HueyProjectAddWorkspace')[1], 'alpha/')
+  eq(complete('HueyProjectVcs'), { 'alpha', 'alpha/one', 'alpha/two', 'beta', 'gamma', 'delta' })
+end
+
+T['commands']['HueyProjectVcs defaults to the current workspace'] = function()
+  local root = setup_git()
+  child.fn.chdir(root .. '/workspaces/alpha/two')
+  child.lua('_G.opened = {}; _G.projects.open_vcs_ui = function(n, w) table.insert(_G.opened, { n, w }) end')
+  child.cmd('HueyProjectVcs')
+  child.cmd('HueyProjectVcs alpha/one')
+  eq(child.lua_get('_G.opened'), { { 'alpha', 'two' }, { 'alpha', 'one' } })
+end
+
 return T

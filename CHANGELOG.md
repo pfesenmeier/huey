@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### huey.projects
+
+- New commands, so projects and workspaces can be managed without
+  `huey.explorer`: `:HueyProjectRemove`, `:HueyProjectAddWorkspace[!]`,
+  `:HueyProjectRemoveWorkspace` and `:HueyProjectVcs`.
+
 ### huey.presentation
 
 - New module: a folder of Markdown files as slides in a floating window,
