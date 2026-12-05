@@ -50,8 +50,7 @@
 --- `Explorer.open_workspaces()` to the workspaces of the current one.
 --- See 'lua/huey/projects.lua'.
 local projects = require('huey.projects')
-local proto = require('huey.hub.proto')
-local View = require('huey.hub.view')
+local status = require('huey.status')
 
 local Explorer = {}
 local H = {}
@@ -235,9 +234,9 @@ end
 --- @param agents huey.ProjectAgent[]
 H.glyph = function(buf, lnum, running, agents)
   local counts = H.counts(agents)
-  local state = vim.iter(proto.states):find(function(s) return counts[s] end)
+  local state = vim.iter(status.states):find(function(s) return counts[s] end)
   if not state and running then state = 'idle' end
-  local chunk = state and { proto.icon(state) .. ' ', proto.hl[state] } or { '  ', 'Comment' }
+  local chunk = state and { status.icon(state) .. ' ', status.hl[state] } or { '  ', 'Comment' }
   vim.api.nvim_buf_set_extmark(buf, H.ns, lnum, 0, {
     virt_text = { chunk },
     virt_text_pos = 'inline',
@@ -285,12 +284,12 @@ H.tally_columns = function(rows)
   local widths = {}
   for _, agents in ipairs(rows) do
     for state, n in pairs(H.counts(agents)) do
-      local width = vim.fn.strdisplaywidth(proto.icon(state) .. n)
+      local width = vim.fn.strdisplaywidth(status.icon(state) .. n)
       widths[state] = math.max(widths[state] or 0, width)
     end
   end
   return vim
-    .iter(proto.states)
+    .iter(status.states)
     :filter(function(s) return widths[s] ~= nil end)
     :map(function(s) return { state = s, width = widths[s] } end)
     :totable()
@@ -308,9 +307,9 @@ H.tally = function(agents, columns)
   local chunks = {}
   for _, c in ipairs(columns) do
     local n = counts[c.state]
-    local text = n and proto.icon(c.state) .. n or ''
+    local text = n and status.icon(c.state) .. n or ''
     local sep = #chunks == 0 and '  ' or ' '
-    chunks[#chunks + 1] = { sep .. View.pad(text, c.width), proto.hl[c.state] }
+    chunks[#chunks + 1] = { sep .. status.pad(text, c.width), status.hl[c.state] }
   end
   return chunks
 end
@@ -839,17 +838,17 @@ end
 --- @param now integer epoch seconds
 --- @return [string, string][] chunks
 H.agent_columns = function(g, widths, now)
-  local hl = View.state_hl[g.state] or 'Comment'
+  local hl = status.hl[g.state] or 'Comment'
   local chunks = { { g.icon .. ' ', hl } }
   if widths.state > 0 then
-    local state = g.state and View.state(g) or ''
-    local since = function(t) return ('%3s'):format(t and View.ago(now - t) or '') end
-    chunks[#chunks + 1] = { View.pad(state, widths.state) .. ' ', hl }
+    local state = g.state and status.state(g) or ''
+    local since = function(t) return ('%3s'):format(t and status.ago(now - t) or '') end
+    chunks[#chunks + 1] = { status.pad(state, widths.state) .. ' ', hl }
     chunks[#chunks + 1] = { since(g.changed) .. ' ' .. since(g.started) .. '  ', 'Comment' }
   end
   if widths.workspace then
     local label = projects.label(g.project, g.workspace)
-    chunks[#chunks + 1] = { View.pad(label, widths.workspace) .. '  ', 'Directory' }
+    chunks[#chunks + 1] = { status.pad(label, widths.workspace) .. '  ', 'Directory' }
   end
   return chunks
 end
@@ -875,7 +874,7 @@ H.agent_details = function(g, widths)
   local chunks = {}
   -- a blank reason still takes its column when a prompt follows it
   if msg ~= '' or (prompt and widths.msg > 0) then
-    chunks[#chunks + 1] = { '  ' .. View.pad(msg, widths.msg), 'DiagnosticWarn' }
+    chunks[#chunks + 1] = { '  ' .. status.pad(msg, widths.msg), 'DiagnosticWarn' }
   end
   if prompt then chunks[#chunks + 1] = { '  ' .. prompt, 'Comment' } end
   if #chunks > 0 then
@@ -903,7 +902,7 @@ H.render_agents = function()
     g.line = H.truncate(g.text, agent_max_width)
     widths.line = math.max(widths.line, vim.fn.strdisplaywidth(g.line))
     widths.msg = math.max(widths.msg, vim.fn.strdisplaywidth(H.blocked_msg(g)))
-    if g.state then widths.state = math.max(widths.state, #View.state(g)) end
+    if g.state then widths.state = math.max(widths.state, #status.state(g)) end
     if widths.workspace then
       widths.workspace =
         math.max(widths.workspace, vim.fn.strdisplaywidth(projects.label(g.project, g.workspace)))

@@ -3,7 +3,8 @@
 --- # Setup ~
 ---
 --- `require('huey.term').setup()` sets the global `HueyTerm`. Needs no other
---- module. When |huey.hub| is set up too, every status is also sent to the hub.
+--- module. Not supported on Windows: ConPTY drops OSC 7501, so no status
+--- reaches nvim there.
 ---
 --- Show the icons in 'mini.tabline': >lua
 ---   require('mini.tabline').setup({
@@ -16,12 +17,11 @@
 --- # Description ~
 ---
 --- module for reading agent status (OSC 7501) from terminal buffers, showing it
---- in the bufferline, telling the outer terminal the most urgent one, and
---- publishing it to the hub (see 'huey/hub')
+--- in the bufferline, and telling the outer terminal the most urgent one.
 local HueyTerm = {}
 local H = {}
 
-local proto = require('huey.hub.proto')
+local Status = require('huey.status')
 
 --  OSC 7501: ESC ] 7501 ; key=value:key=value ESC \
 --  ┌──────────┬───────────────────────────────────────────────────────┐
@@ -37,9 +37,6 @@ local proto = require('huey.hub.proto')
 --  └──────────┴───────────────────────────────────────────────────────┘
 --  A program sends `ESC ] 7501 ; ?` first and only reports if the terminal
 --  answers, so every terminal buffer answers it.
---
---  On Windows ConPTY drops OSC 7501 both ways, so statuses also come in over
---  RPC from Claude Code hooks (see 'huey/hook' and HueyTerm.report).
 
 --- @class huey.Status
 --- @field state string
@@ -60,11 +57,8 @@ local first_seen = {}
 --- @type table<integer, true> terminals that have reported and are still running
 local bots = {}
 
---- @type table<integer, true> terminals whose statuses arrive as OSC 7501, so hook reports are ignored
+--- @type table<integer, true> terminals whose statuses arrive as OSC 7501, so reports are ignored
 local native = {}
-
---- @type table<integer, number> bufnr => time of the last hook report, see HueyTerm.report
-local reported_at = {}
 
 local probe_reply = '\27]7501;?\27\\'
 
@@ -187,7 +181,7 @@ end
 HueyTerm.get_icon = function(buf)
   local status = bufstatuses[buf]
   if not status then return nil end
-  return proto.icon(status.state, status.progress)
+  return Status.icon(status.state, status.progress)
 end
 
 --- The full status of a terminal buffer, or nil when it has none.
@@ -205,16 +199,8 @@ HueyTerm.statuses = function() return bufstatuses end
 ---@return boolean
 HueyTerm.is_bot = function(buf) return bots[buf] == true end
 
---- Tells the hub, if the client is set up. Kept lazy so tests and `nvim -l`
---- never start a hub by accident.
---- @param buf integer
-H.publish = function(buf)
-  local client = package.loaded['huey.hub.client']
-  if client then client.publish(buf) end
-end
-
---- Stores `parsed` as `buf`'s status and tells the tabline, the outer terminal
---- and the hub.
+--- Stores `parsed` as `buf`'s status and tells the tabline and the outer
+--- terminal.
 --- @param buf integer
 --- @param parsed table from H.parse_status
 H.apply = function(buf, parsed)
@@ -228,7 +214,6 @@ H.apply = function(buf, parsed)
 
   vim.cmd.redrawtabline()
   H.forward_status()
-  H.publish(buf)
 
   local status = bufstatuses[buf]
   if status then H.notify(buf, status) end
@@ -238,51 +223,9 @@ H.apply = function(buf, parsed)
   })
 end
 
---- The terminal buffer whose job is `pid` or one of its ancestors.
---- @param pid integer
---- @return integer?
-H.find_term = function(pid)
-  local by_job = {}
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    local chan = vim.bo[buf].channel
-    if vim.bo[buf].buftype == 'terminal' and chan ~= 0 then
-      local ok, job = pcall(vim.fn.jobpid, chan)
-      if ok then by_job[job] = buf end
-    end
-  end
-
-  -- capped in case a reused pid makes a loop
-  for _ = 1, 64 do
-    if by_job[pid] then return by_job[pid] end
-    local ok, proc = pcall(vim.api.nvim_get_proc, pid)
-    if not ok or type(proc) ~= 'table' or not proc.ppid or proc.ppid == 0 then return nil end
-    pid = proc.ppid
-  end
-end
-
---- Takes a status from outside the terminal, for when its escape codes never
---- arrive (ConPTY on Windows drops OSC 7501). `huey hook` calls this over RPC
---- from Claude Code hooks. A terminal that sends OSC 7501 itself wins.
---- @param pid integer a process in the agent's terminal, e.g. the hook itself
---- @param record table OSC 7501 fields, with `title` and `msg` as plain text
---- @param at number when the event happened; a report older than the last one is dropped
---- @return boolean applied
-HueyTerm.report = function(pid, record, at)
-  if type(record) ~= 'table' or type(record.state) ~= 'string' then return false end
-  local buf = H.find_term(pid)
-  if not buf or native[buf] then return false end
-  -- hooks run in the background, so their reports can arrive out of order
-  if reported_at[buf] and at < reported_at[buf] then return false end
-  reported_at[buf] = at
-
-  H.apply(buf, H.from_record(record))
-  return true
-end
-
---- Takes a status for terminal `buf` directly, from a caller that owns it. Use
---- this to report after the job has exited: by then `report` can no longer
---- find the buffer by pid, since `jobpid()` fails even inside TermClose.
---- A terminal that sends OSC 7501 itself wins.
+--- Takes a status for terminal `buf` directly, from a caller that owns it,
+--- e.g. a task runner reporting its result after its job has exited. A
+--- terminal that sends OSC 7501 itself wins.
 --- @param buf integer
 --- @param record table OSC 7501 fields, with `title` and `msg` as plain text
 --- @return boolean applied
@@ -342,7 +285,6 @@ H.create_autocmds = function()
     callback = function(ev)
       bots[ev.buf] = nil
       native[ev.buf] = nil
-      reported_at[ev.buf] = nil
       local status = bufstatuses[ev.buf]
       if not status then return end
 
@@ -365,7 +307,6 @@ H.create_autocmds = function()
       first_seen[ev.buf] = nil
       bots[ev.buf] = nil
       native[ev.buf] = nil
-      reported_at[ev.buf] = nil
       if had then
         H.publish(ev.buf)
         H.forward_status()
@@ -395,7 +336,7 @@ end
 
 -- most urgent first
 local sort_order = {}
-for i, state in ipairs(proto.states) do
+for i, state in ipairs(Status.states) do
   sort_order[state] = i
 end
 

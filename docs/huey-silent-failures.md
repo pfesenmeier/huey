@@ -57,11 +57,6 @@ stops. It is the model for these fixes.
    `:terminal jj` in nvim's cwd. Fix: use
    `jobstart({ 'jj', ... }, { term = true, cwd = H.command_cwd() })`.
 
-8. **`huey tui`, then `<Enter>`.** `lua/huey/hub/tui.lua:58`. If the buffer
-   switch fails (the buffer was wiped, or `winfixbuf`), the error is thrown
-   away. It connects anyway and the footer says "switched to". Fix: check the
-   `pcall` result and put the error in the footer instead.
-
 9. **`<leader>ea` lists every project's agents.** `lua/huey/explorer.lua:1228`.
    The README and the keymap comment say it lists the agents of the current
    project's workspaces. The header comment in `explorer.lua` matches the code.
@@ -146,7 +141,6 @@ stops. It is the model for these fixes.
 - `pick_hunks` falls back to git outside a jj workspace. This is documented and
   already warns.
 - `:Jj` outside any repo: jj's own "There is no jj repo" error is shown.
-- Background work (`gen_diff_source`, `term.lua`, `hook.lua`,
-  `hub/server.lua`) is silent on purpose.
-- `visits.lua`, `delete_buf_swaps` and `hub/client.lua` already show a message
+- Background work (`gen_diff_source`, `term.lua`) is silent on purpose.
+- `visits.lua` and `delete_buf_swaps` already show a message
   on every failure.

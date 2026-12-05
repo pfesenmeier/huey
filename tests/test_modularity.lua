@@ -12,60 +12,56 @@ local start_bare = function() child.restart({ '-u', 'NONE', '--cmd', 'set rtp+=.
 
 local T = new_set({ hooks = { pre_case = start_bare, post_once = child.stop } })
 
-local setup_args = {
-  projects = { { store = '', pinned = {} } },
-}
-
-T['sets up alone'] = new_set({
-  parametrize = { { 'term' }, { 'termlink' }, { 'projects' }, { 'jj' }, { 'prs' } },
-})
+T['sets up alone'] = new_set({ parametrize = { { 'term' }, { 'termlink' }, { 'projects' } } })
 
 T['sets up alone']['without other modules'] = function(name)
-  local args = setup_args[name] or {}
-  if name == 'projects' then args[1].store = vim.fn.tempname() end
+  local args = name == 'projects' and { { store = vim.fn.tempname(), pinned = {} } } or {}
   child.lua(('require("huey.%s").setup(...)'):format(name), args)
 
   eq(child.lua_get('package.loaded["mini.pick"] == nil'), true)
-  -- No module pulls in the bigger ones it does not need
-  if name ~= 'prs' then eq(child.lua_get('package.loaded["huey.projects"] == nil'), name ~= 'projects') end
+  eq(child.lua_get('package.loaded["huey.projects"] == nil'), name ~= 'projects')
   eq(child.lua_get('package.loaded["huey.explorer"] == nil'), true)
 end
 
-T['loads alone'] = new_set({
-  parametrize = { { 'explorer' }, { 'hook' }, { 'hub.client' }, { 'hub.view' }, { 'hub.tui' } },
-})
-
-T['loads alone']['without setup'] = function(name)
-  eq(child.lua_get(('type(require("huey.%s"))'):format(name)), 'table')
+T['explorer loads without setup'] = function()
+  eq(child.lua_get('type(require("huey.explorer"))'), 'table')
 end
 
-T['term needs no hub client'] = function()
-  child.lua('require("huey.term").setup()')
-  eq(child.lua_get('package.loaded["huey.hub.client"] == nil'), true)
-  eq(child.lua_get('type(_G.HueyTerm)'), 'table')
-end
-
-T['projects pickers say they need mini.pick'] = function()
+-- Records what `vim.ui.select()` is asked, and picks nothing
+local stub_select = function()
   child.lua([[
-    _G.notes = {}
-    vim.notify = function(msg) table.insert(_G.notes, msg) end
-    local p = require('huey.projects')
-    p.setup({ store = vim.fn.tempname(), pinned = {} })
-    p.pick()
-    p.pick_add()
-    p.pick_bots()
+    _G.selects = {}
+    vim.ui.select = function(items, opts, on_choice)
+      local texts = vim.tbl_map(opts.format_item, items)
+      table.insert(_G.selects, { prompt = opts.prompt, texts = texts })
+      on_choice(nil)
+    end
   ]])
-  eq(#child.lua_get('_G.notes'), 3)
-  helpers.expect.match(child.lua_get('_G.notes[1]'), 'mini%.pick')
 end
 
-T['workspace_bracketed says it needs mini.bracketed'] = function()
+T['projects picks with vim.ui.select without mini.pick'] = function()
+  stub_select()
+  child.lua(
+    [[require('huey.projects').setup(...)]],
+    { { store = vim.fn.tempname(), pinned = { { name = 'here', path = vim.fn.getcwd() } } } }
+  )
+  child.lua([[require('huey.projects').pick()]])
+  local selects = child.lua_get('_G.selects')
+  eq(#selects, 1)
+  eq(selects[1].prompt, 'Projects')
+  eq(#selects[1].texts, 1)
+  helpers.expect.match(selects[1].texts[1], 'here')
+end
+
+T['workspace_bracketed works without mini.bracketed'] = function()
   child.lua([[
     _G.notes = {}
     vim.notify = function(msg) table.insert(_G.notes, msg) end
+    require('huey.projects').setup({ store = vim.fn.tempname(), pinned = {} })
     require('huey.projects').workspace_bracketed('forward')
   ]])
-  helpers.expect.match(child.lua_get('_G.notes[1]'), 'mini%.bracketed')
+  -- outside every project it says so, rather than failing on a missing module
+  eq(child.lua_get('_G.notes'), { 'projects: not in a project' })
 end
 
 return T

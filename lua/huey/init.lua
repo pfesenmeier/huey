@@ -9,6 +9,9 @@
 --- none of them creates mappings. A workspace is an nvim server whose cwd is a
 --- jj workspace of a project.
 ---
+--- Not supported on Windows. Agent status travels as OSC 7501 through the
+--- terminal, and ConPTY, which nvim's terminal runs on there, drops it.
+---
 --- # Modules ~
 ---
 --- - |huey.projects|  - one nvim server per jj workspace, moved between with the
@@ -17,30 +20,22 @@
 ---                     like 'mini.files'. Uses |huey.projects|.
 --- - |huey.term|      - agent status from OSC 7501 in terminal buffers.
 --- - |huey.termlink|  - clickable OSC 8 links in terminal buffers.
---- - |huey.hub|       - every agent of every nvim in one place, plus the `huey`
----                     command line tool (`bin/huey`). Uses |huey.term|.
---- - |huey.prs|       - open pull requests of every project. Uses |huey.projects|.
---- - |huey.jj|        - jj hunks picker, 'mini.diff' source and `:Jj` command.
 ---
 --- # Dependencies ~
 ---
---- Needs Neovim 0.12 or later (`:connect`).
+--- Needs Neovim 0.12 or later (`:connect`). Needs no other plugin: 'mini.pick'
+--- is used for the pickers when it is set up, and |vim.ui.select()| otherwise.
 ---
 --- Between modules:
---- - |huey.explorer| and |huey.prs| require |huey.projects|.
---- - |huey.hub| sends what |huey.term| reads; without it there is nothing to send.
+--- - |huey.explorer| requires |huey.projects|.
 --- - |huey.projects| and |huey.explorer| show an agent's state only when
 ---   |huey.term| is set up in the server it runs in.
---- - |huey.term|, |huey.termlink| and |huey.jj| need no other huey module.
+--- - |huey.term| and |huey.termlink| need no other huey module.
 ---
---- Outside huey, all optional:
---- - 'mini.pick': the pickers of |huey.projects| and |huey.jj|.
---- - 'mini.bracketed': |HueyProjects.workspace_bracketed()|.
---- - 'mini.diff', 'mini.extra': |huey.jj|.
+--- Programs, all optional:
 --- - `jj`: workspaces. Without it a project is only its `default` workspace.
---- - `fd`: |HueyProjects.pick_add()|.
+--- - `fd`: the folder list of |HueyProjects.pick_add()|.
 --- - `jjui`: `J` in the explorer.
---- - `gh`, `az`: |huey.prs|.
 ---
 --- # Setup ~
 ---
@@ -49,9 +44,6 @@
 ---   require('huey.projects').setup()
 ---   require('huey.term').setup()
 ---   require('huey.termlink').setup()
----   require('huey.hub.client').setup()
----   require('huey.prs').setup()
----   require('huey.jj').setup()
 --- <
 
 -- This file only holds the docs for 'doc/huey.txt'

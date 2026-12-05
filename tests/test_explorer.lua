@@ -1424,7 +1424,7 @@ T['workspace with agent']['the new agents count on the workspace line'] = functi
   local tally = child.lua_get([[vim.tbl_map(function(m)
     return m[4].virt_text and m[4].virt_text[1][1]
   end, vim.api.nvim_buf_get_extmarks(0, -1, { 1, 0 }, { 1, -1 }, { details = true }))]])
-  eq(vim.tbl_contains(tally, '  ' .. child.lua_get([[require('huey.hub.proto').icon('idle')]]) .. '1'), true)
+  eq(vim.tbl_contains(tally, '  ' .. child.lua_get([[require('huey.status').icon('idle')]]) .. '1'), true)
 end
 
 T['edits across panes'] = new_set()

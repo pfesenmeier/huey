@@ -41,20 +41,11 @@ local modules = {
   'explorer',
   'term',
   'termlink',
-  'hub',
-  'prs',
-  'jj',
 }
 
+-- Files documented in another module's help, by module
 local sources = {
-  hub = {
-    'lua/huey/hub/proto.lua',
-    'lua/huey/hub/view.lua',
-    'lua/huey/hub/client.lua',
-    'lua/huey/hub/server.lua',
-    'lua/huey/hub/tui.lua',
-    'lua/huey/hook.lua',
-  },
+  term = { 'lua/huey/term.lua', 'lua/huey/status.lua' },
 }
 
 for _, m in ipairs(modules) do

@@ -1,9 +1,15 @@
 --- *huey.projects* One nvim server per jj workspace
 ---
---- Needs no other huey module. The pickers (|HueyProjects.pick()|,
---- |HueyProjects.pick_add()|, |HueyProjects.pick_bots()|) need 'mini.pick', and
---- |HueyProjects.workspace_bracketed()| needs 'mini.bracketed'. Agents get their
---- state from |huey.term| in each server.
+--- Needs no other huey module and no 'mini.nvim'. The pickers
+--- (|HueyProjects.pick()|, |HueyProjects.pick_add()|, |HueyProjects.pick_bots()|)
+--- use 'mini.pick' when it is set up, and |vim.ui.select()| otherwise. With
+--- |vim.ui.select()| the agent picker has no preview and does not refresh while
+--- open. Agents get their state from |huey.term| in each server.
+---
+--- Needs `jj` for workspaces: without it, or in a folder that is not a jj repo,
+--- a project has only its `default` workspace. |HueyProjects.pick_add()| lists
+--- folders with `fd`; without it, it asks for a path. `jjui` is needed only to
+--- open it from the explorer.
 ---
 --- Picker + commands for swapping the current nvim UI between headless servers
 --- via the 0.12 built-in `:connect`. The lib spawns a server with
@@ -55,18 +61,16 @@
 ---   levels deep, skipping hidden folders, `Library`, `node_modules` and anything
 ---   gitignored) and add it as a project named after the folder. A name already in
 ---   use gets its parent folder prefixed (`work-api`). With `dir`, adds that folder
----   without a picker.
---- - `<leader>fw` — pick a workspace of any project (MiniPick), `●` when its
+---   without a picker. Without `fd` and 'mini.pick', it asks for a path.
+--- - `<leader>fw` — pick a workspace of any project, `●` when its
 ---   server is running. Confirming spawns the server if needed, then `:connect`s
 ---   the current UI.
 --- - `[w` / `]w` — `:connect` to the server of the previous / next jj workspace of
 ---   this project, `default` first, spawning it if needed. From an nvim that is no
 ---   project server and whose cwd is in no workspace, `]w` goes to the first and
 ---   `[w` to the last. `[W` / `]W` go to the first / last workspace. Counts
----   and wrap-around work as in 'mini.bracketed', whose `MiniBracketed.advance()`
----   this drives. Note 'mini.bracketed' has no way to
----   register a custom target, so map these yourself (see below) and move its
----   own `window` target off `w`.
+---   and wrap-around work as in 'mini.bracketed'. If you use 'mini.bracketed',
+---   move its own `window` target off `w`.
 --- - The current project and workspace are the ones whose socket this server
 ---   listens on, whatever its cwd. An nvim that is no project server (the TUI's
 ---   own) goes by cwd: a project's folder or a workspace under
@@ -240,11 +244,54 @@ end
 
 local function same_path(a, b) return vim.fn.resolve(a) == vim.fn.resolve(b) end
 
--- Only the pickers need 'mini.pick', so the rest of the module works without it
-local function has_pick()
-  if rawget(_G, 'MiniPick') then return true end
-  vim.notify("projects: this needs 'mini.pick', set up with require('mini.pick').setup()", vim.log.levels.ERROR)
-  return false
+-- 'mini.pick' when it is set up, else `vim.ui.select()`
+local function has_pick() return rawget(_G, 'MiniPick') ~= nil end
+
+-- Asks for one of `items` (each with a `text`) with `vim.ui.select()`, and
+-- passes it to `choose`, unless nothing was picked.
+local function select(items, prompt, choose)
+  if #items == 0 then return vim.notify(('projects: nothing to pick for %s'):format(prompt)) end
+  vim.ui.select(items, {
+    prompt = prompt,
+    format_item = function(item) return item.text end,
+  }, function(item)
+    if item then choose(item) end
+  end)
+end
+
+-- Folders under home that could be projects, as `pick_add()` lists them.
+-- `on_done` gets nil when `fd` is not installed.
+local fd_cmd = { 'fd', '--type=directory', '--max-depth=4', '--exclude=Library', '--exclude=node_modules' }
+
+local function fd_items(lines)
+  local home = vim.uv.os_homedir()
+  local items = {}
+  for _, l in ipairs(lines) do
+    if l ~= '' then
+      local rel = l:gsub('/$', '')
+      items[#items + 1] = { text = '~/' .. rel, path = vim.fs.joinpath(home, rel) }
+    end
+  end
+  return items
+end
+
+-- Where `n` steps in `direction` lands in a list of `count` from index `state`
+-- (0 when in none), as 'mini.bracketed' moves: `first` and `last` count from
+-- the ends, `forward` and `backward` from `state`. Nil for an empty list.
+local function advance(state, count, direction, n, wrap)
+  if count == 0 then return nil end
+  local step = (direction == 'forward' or direction == 'first') and 1 or -1
+  local i = direction == 'first' and 0 or direction == 'last' and count + 1 or state
+  for _ = 1, n do
+    local nxt = i + step
+    if nxt < 1 or nxt > count then
+      if not wrap then break end
+      nxt = step == 1 and 1 or count
+    end
+    i = nxt
+  end
+  if i < 1 or i > count then return nil end
+  return i
 end
 
 -- The store is re-read only when the file changes. Every server reads it, so a
@@ -559,7 +606,6 @@ end
 
 --- Pick a workspace of any project, each with its own server.
 function HueyProjects.pick()
-  if not has_pick() then return end
   local items = {}
   for _, t in ipairs(HueyProjects.targets()) do
     local running = HueyProjects.status(t.project, t.workspace) == 'running'
@@ -573,16 +619,12 @@ function HueyProjects.pick()
       ),
     }
   end
-  MiniPick.start({
-    source = {
-      name = 'Projects',
-      items = items,
-      choose = function(item)
-        if not item then return end
-        vim.schedule(function() HueyProjects.connect(item.project, item.workspace) end)
-      end,
-    },
-  })
+  local choose = function(item)
+    if not item then return end
+    vim.schedule(function() HueyProjects.connect(item.project, item.workspace) end)
+  end
+  if not has_pick() then return select(items, 'Projects', choose) end
+  MiniPick.start({ source = { name = 'Projects', items = items, choose = choose } })
 end
 
 --- Add the folder at `path` to the stored projects, named after the folder. A
@@ -647,37 +689,31 @@ end
 --- Pick a folder under home and add it as a project. Hidden folders, Library
 --- and anything gitignored are left out.
 function HueyProjects.pick_add()
-  if not has_pick() then return end
   local home = vim.uv.os_homedir()
+  local choose = function(item)
+    if not item then return end
+    vim.schedule(function() HueyProjects.add(item.path) end)
+  end
+
+  if not has_pick() then
+    if vim.fn.executable('fd') == 0 then
+      -- no folder list to pick from: ask for one
+      return vim.ui.input({ prompt = 'Add project: ', completion = 'dir', default = home .. '/' }, function(dir)
+        if dir and dir ~= '' then HueyProjects.add(dir) end
+      end)
+    end
+    return vim.system(fd_cmd, { cwd = home, text = true }, function(out)
+      local items = fd_items(vim.split(out.stdout or '', '\n'))
+      vim.schedule(function() select(items, 'Add project', choose) end)
+    end)
+  end
+
   MiniPick.builtin.cli({
-    command = {
-      'fd',
-      '--type=directory',
-      '--max-depth=4',
-      '--exclude=Library',
-      '--exclude=node_modules',
-    },
-    postprocess = function(lines)
-      local items = {}
-      for _, l in ipairs(lines) do
-        if l ~= '' then
-          local rel = l:gsub('/$', '')
-          items[#items + 1] =
-            { text = '~/' .. rel, path = vim.fs.joinpath(home, rel) }
-        end
-      end
-      return items
-    end,
+    command = fd_cmd,
+    postprocess = fd_items,
     spawn_opts = { cwd = home },
   }, {
-    source = {
-      name = 'Add project',
-      cwd = home,
-      choose = function(item)
-        if not item then return end
-        vim.schedule(function() HueyProjects.add(item.path) end)
-      end,
-    },
+    source = { name = 'Add project', cwd = home, choose = choose },
   })
 end
 
@@ -790,8 +826,16 @@ local refresh_ms = 1000
 --- Pick a terminal with a status from any running server. Rows refresh
 --- while the picker is open so the icons track the terminals.
 function HueyProjects.pick_bots()
-  if not has_pick() then return end
   local items = HueyProjects.bot_items()
+  local choose = function(item)
+    if not item then return end
+    vim.schedule(
+      function() HueyProjects.open_agent(item.project, item.workspace, item.remote_buf) end
+    )
+  end
+  -- a plain list: no preview, and it does not refresh while open
+  if not has_pick() then return select(items, 'Agents', choose) end
+
   local texts = function(list)
     return table.concat(vim.tbl_map(function(i) return i.text end, list), '\n')
   end
@@ -834,12 +878,7 @@ function HueyProjects.pick_bots()
           pcall(vim.api.nvim_win_set_cursor, win, { math.max(#lines, 1), 0 })
         end
       end,
-      choose = function(item)
-        if not item then return end
-        vim.schedule(
-          function() HueyProjects.open_agent(item.project, item.workspace, item.remote_buf) end
-        )
-      end,
+      choose = choose,
     },
   })
 end
@@ -1293,10 +1332,6 @@ end
 --- @param direction string 'first' | 'backward' | 'forward' | 'last'
 --- @param o table? { n_times = v:count1, wrap = true }
 function HueyProjects.workspace_bracketed(direction, o)
-  local has_bracketed, bracketed = pcall(require, 'mini.bracketed')
-  if not has_bracketed then
-    return vim.notify("projects: this needs 'mini.bracketed'", vim.log.levels.ERROR)
-  end
   o = vim.tbl_deep_extend('force', { n_times = vim.v.count1, wrap = true }, o or {})
 
   local i = HueyProjects.current_index()
@@ -1325,17 +1360,7 @@ function HueyProjects.workspace_bracketed(direction, o)
     end
     if here then state = j end
   end
-  local iterator = {
-    next = function(j) return j < #all and j + 1 or nil end,
-    prev = function(j) return j > 1 and j - 1 or nil end,
-    -- 0 (== `start_edge`) when in no workspace, so `]w` lands on the first
-    -- one and `[w` wraps to the last
-    state = state,
-    start_edge = 0,
-    end_edge = #all + 1,
-  }
-
-  local res = bracketed.advance(iterator, direction, o)
+  local res = advance(state, #all, direction, o.n_times, o.wrap)
   if res == state or not all[res] then return end
   HueyProjects.connect(name, all[res].name)
 end
