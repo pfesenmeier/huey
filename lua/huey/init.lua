@@ -30,8 +30,8 @@
 --- - |huey.projects| - one nvim server per workspace of each project, moved
 ---   between with `:connect`. Creates and removes workspaces. The workspace
 ---   module.
---- - |huey.agents|   - starts, lists and stops agents in the servers of
----   |huey.projects|. The agent module.
+--- - |huey.agents|   - starts, lists and stops agents in nvim servers: those
+---   of |huey.projects|, or this nvim alone. The agent module.
 --- - |huey.explorer| - floating panes of projects, workspaces and agents,
 ---   edited like 'mini.files'. Shows what every agent in every server is doing.
 --- - |huey.term|     - agent status from OSC 7501 in terminal buffers, for the
@@ -44,12 +44,13 @@
 --- Needs Neovim 0.12 or later, for `:connect`. Needs no other plugin.
 ---
 --- Between modules:
---- - |huey.agents| requires |huey.projects|.
+--- - |huey.agents| lists the servers of |huey.projects| when it is set up,
+---   and this nvim alone otherwise.
 --- - |huey.explorer| requires |huey.projects| and |huey.agents|.
 --- - |huey.agents| and |huey.explorer| show an agent's state only when
 ---   |huey.term| is set up in the server it runs in.
---- - |huey.term|, |huey.termlink| and |huey.presentation| need no other huey
----   module.
+--- - |huey.agents|, |huey.term|, |huey.termlink| and |huey.presentation| need
+---   no other huey module.
 ---
 --- Optional:
 --- - 'mini.pick' - used by the pickers of |huey.projects| when set up;

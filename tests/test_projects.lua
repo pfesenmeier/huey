@@ -62,7 +62,8 @@ local setup_ws = function(running, cwd)
     _G.projects.servers = function()
       return vim.tbl_map(function(r)
         local name, ws = r:match('^([^/]+)/(.+)$')
-        return { project = name or r, workspace = ws or 'default' }
+        name, ws = name or r, ws or 'default'
+        return { project = name, workspace = ws, addr = 'sock:' .. r, label = r }
       end, running)
     end
     _G.connected, _G.stop_current = {}, {}
@@ -92,6 +93,10 @@ local servers = {}
 
 --- Socket of the server labelled `label`, e.g. 'beta' or 'beta/feature',
 --- with its folder created.
+-- Project and workspace of each running server, as a Lua expression
+local servers_where =
+  'vim.tbl_map(function(s) return { project = s.project, workspace = s.workspace } end, _G.projects.servers())'
+
 local sock_of = function(root, label)
   local name, ws = label:match('^([^/]+)/(.+)$')
   name, ws = name or label, ws or 'default'
@@ -266,7 +271,7 @@ T['M.remove()']['stops every server of the project'] = function()
   eq(child.lua_get([[_G.projects.remove('beta')]]), true)
   eq(vim.fn.filereadable(sock_of(root, 'beta')), 0)
   eq(vim.fn.filereadable(sock_of(root, 'beta/feature')), 0)
-  eq(child.lua_get('_G.projects.servers()'), { { project = 'delta', workspace = 'default' } })
+  eq(child.lua_get(servers_where), { { project = 'delta', workspace = 'default' } })
 end
 
 T['M.remove()']['refuses the project this nvim is in'] = function()
@@ -519,11 +524,17 @@ T['M.servers()']['lists running servers by project, default workspace first'] = 
   -- a socket file left by a server that died
   vim.fn.mkdir(root .. '/servers/gamma', 'p')
   vim.fn.writefile({}, root .. '/servers/gamma/default.sock')
-  eq(child.lua_get('_G.projects.servers()'), {
+  eq(child.lua_get(servers_where), {
     { project = 'beta', workspace = 'default' },
     { project = 'beta', workspace = 'feature' },
     { project = 'beta', workspace = 'zed' },
     { project = 'delta', workspace = 'default' },
+  })
+  eq(child.lua_get('_G.projects.servers()[2]'), {
+    project = 'beta',
+    workspace = 'feature',
+    addr = sock_of(root, 'beta/feature'),
+    label = 'beta/feature',
   })
 end
 
@@ -535,7 +546,7 @@ T['M.stop()']['stops one workspace server, or every one of a project'] = functio
   start_server(root, 'beta/feature')
   start_server(root, 'beta/zed')
   child.cmd('HueyProjectStop beta/feature')
-  eq(child.lua_get('_G.projects.servers()'), {
+  eq(child.lua_get(servers_where), {
     { project = 'beta', workspace = 'default' },
     { project = 'beta', workspace = 'zed' },
   })

@@ -49,14 +49,16 @@ Each module is set up on its own, in the style of
 | Module | What it does | Overview | Help |
 | --- | --- | --- | --- |
 | huey.projects | Projects, their workspaces, and an nvim server for each | [README](readmes/huey-projects.md) | [Help](doc/huey-projects.txt) |
-| huey.agents | Start, list and stop agents in any workspace | [README](readmes/huey-agents.md) | [Help](doc/huey-agents.txt) |
+| huey.agents | Start, list and stop agents in this nvim or any workspace | [README](readmes/huey-agents.md) | [Help](doc/huey-agents.txt) |
 | huey.explorer | Floating panes to see and edit projects, workspaces and agents | [README](readmes/huey-explorer.md) | [Help](doc/huey-explorer.txt) |
 | huey.term | Agent state in terminal buffers: tabline icons and notifications | [README](readmes/huey-term.md) | [Help](doc/huey-term.txt) |
 | huey.termlink | Clickable links in terminal buffers | [README](readmes/huey-termlink.md) | [Help](doc/huey-termlink.txt) |
 | huey.presentation | A folder of Markdown files as slides | [README](readmes/huey-presentation.md) | [Help](doc/huey-presentation.txt) |
 
-`huey.agents` needs `huey.projects`, and `huey.explorer` needs both. Agent
-states need `huey.term`. The rest stand alone.
+`huey.explorer` needs `huey.projects` and `huey.agents`. `huey.agents`
+stands alone, in this nvim, and finds agents in every workspace when
+`huey.projects` is set up. Agent states need `huey.term`. The rest stand
+alone.
 
 ## Agents
 

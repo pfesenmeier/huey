@@ -92,6 +92,8 @@
 ---   workspace names can fail to start a server.
 ---@tag HueyProjects
 
+local rpc = require('huey.rpc')
+
 local HueyProjects = {}
 local H = {}
 
@@ -273,13 +275,20 @@ HueyProjects.status = function(name, ws)
   return up and 'running' or 'stopped'
 end
 
---- Every running server, in project order and then workspace order.
----@return { project: string, workspace: string }[]
+--- Every running server, in project order and then workspace order, with
+--- its address and its |HueyProjects.label()|. |huey.agents| looks for agents
+--- in these.
+---@return { project: string, workspace: string, addr: string, label: string }[]
 HueyProjects.servers = function()
   local out = {}
   for _, p in ipairs(HueyProjects.list()) do
     for _, ws in ipairs(H.running_workspaces(p.name)) do
-      out[#out + 1] = { project = p.name, workspace = ws }
+      out[#out + 1] = {
+        project = p.name,
+        workspace = ws,
+        addr = H.sock_for(p.name, ws),
+        label = HueyProjects.label(p.name, ws),
+      }
     end
   end
   return out
@@ -316,8 +325,7 @@ end
 ---@param stop_current boolean? use `:connect!`, stopping the server left behind
 HueyProjects.connect = function(name, ws, stop_current)
   local addr = HueyProjects.ensure(name, ws)
-  if not addr or H.is_self(addr) then return end
-  vim.cmd((stop_current and 'connect! ' or 'connect ') .. vim.fn.fnameescape(addr))
+  if addr then rpc.connect(addr, stop_current) end
 end
 
 --- Stops the server of workspace `ws` of project `name`, or every server of
@@ -371,19 +379,7 @@ end
 ---   local cwd = HueyProjects.run('nvim', 'feature', 'return vim.fn.getcwd()')
 --- <
 HueyProjects.run = function(name, ws, code, args, on_done)
-  args = args or {}
-  local sock = H.sock_for(name, ws)
-  if H.is_self(sock) then
-    local ok, res = pcall(assert(loadstring(code)), unpack(args))
-    if not ok then res = nil end
-    if not on_done then return res end
-    return vim.schedule(function() on_done(res) end)
-  end
-  if on_done then return H.rpc_lua_async(sock, code, args, on_done) end
-  local done, res = false, nil
-  H.rpc_lua_async(sock, code, args, function(r) done, res = true, r end)
-  vim.wait(H.rpc_timeout_ms + 500, function() return done end, 10)
-  return res
+  return rpc.run(H.sock_for(name, ws), code, args, on_done)
 end
 
 -- Workspaces -----------------------------------------------------------------
@@ -576,9 +572,6 @@ end
 
 H.default_config = vim.deepcopy(HueyProjects.config)
 
--- How long a call into another server may take before it is given up on
-H.rpc_timeout_ms = 2000
-
 -- The store as last read, keyed by its mtime and size
 H.store_cache = {}
 
@@ -717,9 +710,6 @@ H.probe = function(sock)
   return true
 end
 
--- True when `sock` is one of this process's own listen addresses
-H.is_self = function(sock) return vim.tbl_contains(vim.fn.serverlist(), sock) end
-
 -- Project and workspace this process serves, or nil when it is no project
 -- server (the nvim you started yourself)
 H.self_server = function()
@@ -783,46 +773,6 @@ H.stop_one = function(sock)
   pcall(vim.fn.chanclose, chan)
   vim.wait(1000, function() return not H.probe(sock) end, 50)
   pcall(os.remove, sock)
-end
-
--- Runs a Lua chunk in the server at `sock` without blocking, and calls
--- `on_done(result)` once, on the main loop. The result is nil when the server
--- is unreachable, too slow, or the chunk errors.
---
--- Not `vim.rpcrequest`: it has no timeout and handles nothing else while it
--- waits. Two servers that call each other at the same moment then wait on
--- each other forever, and every nvim that polls either one freezes too. This
--- sends the msgpack-rpc request over a plain pipe and gives up after
--- `H.rpc_timeout_ms`.
-H.rpc_lua_async = function(sock, code, args, on_done)
-  local pipe = vim.uv.fs_stat(sock) and vim.uv.new_pipe(false)
-  if not pipe then return vim.schedule(function() on_done(nil) end) end
-  local timer = assert(vim.uv.new_timer())
-
-  local buf, finished = '', false
-  local finish = function(reply)
-    if finished then return end
-    finished = true
-    if not pipe:is_closing() then pipe:close() end
-    if not timer:is_closing() then timer:close() end
-    -- reply is { 1, msgid, error, result }
-    local res
-    if type(reply) == 'table' and reply[3] == vim.NIL and reply[4] ~= vim.NIL then res = reply[4] end
-    vim.schedule(function() on_done(res) end)
-  end
-
-  timer:start(H.rpc_timeout_ms, 0, function() finish(nil) end)
-  pipe:connect(sock, function(cerr)
-    if cerr then return finish(nil) end
-    pipe:write(vim.mpack.encode({ 0, 1, 'nvim_exec_lua', { code, args or {} } }))
-    pipe:read_start(function(rerr, chunk)
-      if rerr or not chunk then return finish(nil) end
-      buf = buf .. chunk
-      -- a reply split across reads fails to decode until the rest arrives
-      local ok, msg = pcall(vim.mpack.decode, buf)
-      if ok then finish(msg) end
-    end)
-  end)
 end
 
 -- Workspaces -----------------------------------------------------------------

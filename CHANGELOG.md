@@ -25,12 +25,23 @@
   - The `agent_cmd` option: set it with
     `require('huey.agents').setup({ agent_cmd = ... })`. It works without
     setup, with Claude Code as the agent.
+- Works without `huey.projects`: it addresses servers by their address, not
+  by project and workspace. It lists the servers of `huey.projects` when that
+  is set up, this nvim otherwise, or those the new `servers` option gives.
+  - `list(on_done)` takes no project. Each agent carries its `server`
+    (`addr`, `label`, and from `huey.projects` `project` and `workspace`)
+    instead of `project` and `workspace`.
+  - `add(addr, prompt)` starts an agent in the server at `addr`, or this
+    nvim when nil. It no longer starts a server: use
+    `HueyProjects.ensure(project, ws)` for the address.
+  - `remove(agent)` and `open(agent)` take an agent from `list()`.
 
 ### huey.projects
 
 - New `run(name, ws, code, args, on_done)` runs Lua in a workspace's server,
   in process when that is this nvim; with `on_done` it doesn't block.
 - `connect()` does nothing more when the server is this nvim.
+- `servers()` gives each server's `addr` and `label` too.
 - Workspaces are git worktrees in a git repo, as well as jj workspaces in a
   jj repo. jj is tried first, so a colocated repo uses jj.
 - Any agent, not just Claude Code, one at a time: `agent_cmd` can be a

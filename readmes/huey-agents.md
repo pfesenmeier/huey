@@ -1,6 +1,6 @@
 # huey.agents
 
-### Start, list and stop agents in any workspace
+### Start, list and stop agents in this nvim or any workspace
 
 See more details in [Features](#features) and [Documentation](../doc/huey-agents.txt).
 
@@ -13,15 +13,33 @@ page for installation, dependencies and common design principles.
 
 ## Features
 
-- Starts an agent in a new terminal of any workspace's nvim server,
-  starting the server if needed, without changing what that server shows.
-- Lists the agents in every running server with the state each reports.
+- Starts an agent in a new terminal of this nvim or of any other nvim
+  server, without changing what that server shows.
+- Lists the agents in every server it knows of with the state each reports.
   Every server is asked at once, and, for polling, without blocking.
 - Shows an agent's terminal and moves your UI to its server, or stops an
   agent by deleting its terminal.
 
-The servers are those of [huey.projects](huey-projects.md), and
 [huey.explorer](huey-explorer.md) is built on this.
+
+## Servers
+
+Agents run in terminal buffers of nvim servers, addressed by the socket they
+listen at. Which servers it lists:
+
+- With [huey.projects](huey-projects.md) set up, every running workspace
+  server. Each agent's `server` then has its `project` and `workspace`.
+- Without, only this nvim.
+- Or any you give with the `servers` option:
+
+```lua
+require('huey.agents').setup({
+  servers = function()
+    return vim.tbl_map(function(addr) return { addr = addr } end,
+      vim.fn.glob('/tmp/nvim-agents/*.sock', true, true))
+  end,
+})
+```
 
 ## Agents
 
@@ -47,17 +65,25 @@ status protocol (OSC 7501, see [huey.term](huey-term.md#protocol)). The
 
 | Function | Action |
 | --- | --- |
-| `list(project, on_done)` | Agents in every running server, or of one project; with `on_done`, without blocking |
-| `add(project, workspace, prompt)` | Start `agent_cmd` with `prompt` in a new terminal of that workspace's server |
-| `remove(project, workspace, bufnr)` | Delete the agent's terminal, which stops it |
-| `open(project, workspace, bufnr)` | Show the agent's terminal and move your UI to its server |
+| `servers()` | The servers agents are looked for in |
+| `list(on_done)` | Agents in every server; with `on_done`, without blocking |
+| `add(addr, prompt)` | Start `agent_cmd` with `prompt` in a new terminal of the server at `addr`, or of this nvim when nil |
+| `remove(agent)` | Delete the agent's terminal, which stops it |
+| `open(agent)` | Show the agent's terminal and move your UI to its server |
+
+To start one in a workspace, starting its server if needed:
+
+```lua
+HueyAgents.add(HueyProjects.ensure('app', 'login'), 'fix the login bug')
+```
 
 ## Installation
 
 Part of [huey](https://github.com/pfesenmeier/huey); install that.
 
-Needs [huey.projects](huey-projects.md) set up. Set up
-[huey.term](huey-term.md) in your config for agent states.
+Needs no other module. Set up [huey.projects](huey-projects.md) to find
+agents in every workspace, and [huey.term](huey-term.md) in your config for
+agent states.
 
 ## Setup
 
@@ -76,5 +102,8 @@ It creates no commands and no mappings.
   -- The agent: a command the prompt is appended to, or a function from the
   -- prompt to a command
   agent_cmd = { 'claude' },
+  -- Function returning the servers to list agents in; nil for those of
+  -- huey.projects when it is set up, else this nvim
+  servers = nil,
 }
 ```

@@ -181,9 +181,11 @@ Return ~
 ------------------------------------------------------------------------------
                                                         *HueyProjects.servers()*
                             `HueyProjects.servers`()
-Every running server, in project order and then workspace order.
+Every running server, in project order and then workspace order, with
+its address and its |HueyProjects.label()|. |huey.agents| looks for agents
+in these.
 Return ~
-`({ project: string, workspace: string }[])`
+`({ project: string, workspace: string, addr: string, label: string }[])`
 
 ------------------------------------------------------------------------------
                                                          *HueyProjects.ensure()*

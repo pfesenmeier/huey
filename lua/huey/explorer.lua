@@ -28,7 +28,8 @@
 --- - |huey.projects|, for the projects, workspaces and servers. Set it up first
 ---   with |HueyProjects.setup()|; the explorer reads its config.
 --- - |huey.agents|, for the agents. It needs no setup unless you change
----   `agent_cmd` (see |HueyAgents.config|).
+---   `agent_cmd` (see |HueyAgents.config|). Leave its `servers` unset, so it
+---   lists the servers of |huey.projects|.
 --- - |huey.term| in every project server, for agent states. Without it agent
 ---   panes list only the agents the explorer started, with no state.
 --- - `jj` or `git` for workspaces, and `jjui` or `lazygit` for `J`.
@@ -451,8 +452,8 @@ end
 --- @return huey.Agent[]
 H.agents_in = function(project, workspace)
   return vim.tbl_filter(function(g)
-    return (project == nil or g.project == project)
-      and (workspace == nil or g.workspace == workspace)
+    return (project == nil or g.server.project == project)
+      and (workspace == nil or g.server.workspace == workspace)
   end, H.all)
 end
 
@@ -870,7 +871,7 @@ H.plan_workspaces = function(ws)
       if not projects.add_workspace(ws.project, name) then failed[name] = true end
     end
     for _, s in ipairs(start) do
-      if not failed[s[1]] then agents.add(ws.project, s[1], s[2]) end
+      if not failed[s[1]] then H.start_agent(ws.project, s[1], s[2]) end
     end
     -- an agent pane over a removed workspace lists nothing that still exists
     local a = H.agents
@@ -1005,6 +1006,13 @@ end
 
 -- Agent pane -----------------------------------------------------------------
 
+--- Starts an agent with `prompt` in workspace `ws` of `project`, starting
+--- the workspace's server first if needed.
+H.start_agent = function(project, ws, prompt)
+  local addr = projects.ensure(project, ws)
+  if addr then agents.add(addr, prompt) end
+end
+
 --- True when the pane lists one workspace, so new lines can start agents
 --- there. A pane over several workspaces has nowhere to start one, though its
 --- lines can still be deleted.
@@ -1043,7 +1051,7 @@ H.agent_columns = function(g, widths, now)
     chunks[#chunks + 1] = { since(g.changed) .. ' ' .. since(g.started) .. '  ', 'Comment' }
   end
   if widths.workspace then
-    local label = projects.label(g.project, g.workspace)
+    local label = g.server.label
     chunks[#chunks + 1] = { status.pad(label, widths.workspace) .. '  ', 'Directory' }
   end
   return chunks
@@ -1101,7 +1109,7 @@ H.render_agents = function()
     if g.state then widths.state = math.max(widths.state, #status.state(g)) end
     if widths.workspace then
       widths.workspace =
-        math.max(widths.workspace, vim.fn.strdisplaywidth(projects.label(g.project, g.workspace)))
+        math.max(widths.workspace, vim.fn.strdisplaywidth(g.server.label))
     end
   end
 
@@ -1205,7 +1213,7 @@ H.plan_agents = function(a)
   local changes = {}
   for _, g in ipairs(removed) do
     local where = single and ''
-      or ('  (%s)'):format(projects.label(g.project, g.workspace))
+      or ('  (%s)'):format(g.server.label)
     changes[#changes + 1] = { 'DELETE', g.text .. where }
   end
   for _, prompt in ipairs(create) do
@@ -1213,10 +1221,10 @@ H.plan_agents = function(a)
   end
   local apply = function()
     for _, g in ipairs(removed) do
-      agents.remove(g.project, g.workspace, g.bufnr)
+      agents.remove(g)
     end
     for _, prompt in ipairs(create) do
-      agents.add(a.project, a.workspace, prompt)
+      H.start_agent(a.project, a.workspace, prompt)
     end
   end
   return { what = 'agents of ' .. a.label, changes = changes, apply = apply }
@@ -1229,7 +1237,7 @@ H.open_agent = function()
   if not agent then return end
   H.close()
   vim.schedule(
-    function() agents.open(agent.project, agent.workspace, agent.bufnr) end
+    function() agents.open(agent) end
   )
 end
 
@@ -1383,8 +1391,7 @@ H.refresh = function()
   local was = H.agent_under_cursor()
   H.render_agents()
   for i, g in ipairs(was and a.agents or {}) do
-    local same = g.project == was.project and g.workspace == was.workspace
-    if same and g.bufnr == was.bufnr then vim.api.nvim_win_set_cursor(a.win, { i, 0 }) end
+    if g.server.addr == was.server.addr and g.bufnr == was.bufnr then vim.api.nvim_win_set_cursor(a.win, { i, 0 }) end
   end
 end
 
@@ -1482,7 +1489,7 @@ H.status_fetching = false
 H.status_fetch = function()
   if H.status_fetching then return end
   H.status_fetching = true
-  agents.list(nil, function(list)
+  agents.list(function(list)
     H.status_fetching = false
     local n = #list
     if n == H.status_count then return end

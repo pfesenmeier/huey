@@ -24,9 +24,10 @@ page for installation, dependencies and common design principles.
   `:cd`, so every workspace keeps its own buffers, windows and terminals.
 - Creates and removes workspaces outside the repo, in
   `<workspace_dir>/<project>/<workspace>`.
-- Runs Lua in any workspace's server over RPC, with `run()`.
-  [huey.agents](huey-agents.md) and [huey.explorer](huey-explorer.md) are
-  built on this.
+- Runs Lua in any workspace's server over RPC, with `run()`, and lists the
+  running servers with their addresses, with `servers()`.
+  [huey.agents](huey-agents.md) lists agents in those servers, and
+  [huey.explorer](huey-explorer.md) is built on both.
 - Pickers for workspaces and folders to add. They use
   [mini.pick](https://github.com/nvim-mini/mini.pick) when it is set up, and
   `vim.ui.select()` otherwise.

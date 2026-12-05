@@ -555,40 +555,44 @@ local setup_agents = function(agents, answer)
     local projects = require('huey.projects')
     local agents = require('huey.agents')
     _G.agents, _G.added, _G.opened, _G.removed = ..., {}, {}, {}
-    local rows = function(label)
+    local server = function(label)
       local name, ws = label:match('^([^/]+)/(.+)$')
-      return vim.tbl_map(function(g)
-        return vim.tbl_extend('force', g, { project = name or label, workspace = ws or 'default' })
-      end, _G.agents[label] or {})
+      return { project = name or label, workspace = ws or 'default', addr = 'sock:' .. label, label = label }
     end
-    agents.list = function(name, on_done)
+    local rows = function(label)
+      return vim.tbl_map(
+        function(g) return vim.tbl_extend('force', g, { server = server(label) }) end,
+        _G.agents[label] or {}
+      )
+    end
+    -- starts no server: the address names the workspace
+    projects.ensure = function(name, ws) return 'sock:' .. projects.label(name, ws) end
+    agents.list = function(on_done)
       local labels = vim.tbl_keys(_G.agents)
       table.sort(labels)
       local out = {}
       for _, label in ipairs(labels) do
-        if not name or label == name or vim.startswith(label, name .. '/') then
-          vim.list_extend(out, rows(label))
-        end
+        vim.list_extend(out, rows(label))
       end
       if not on_done then return out end
       vim.schedule(function() on_done(out) end)
     end
-    agents.add = function(name, ws, prompt)
-      local label = projects.label(name, ws)
+    agents.add = function(addr, prompt)
+      local label = addr:gsub('^sock:', '')
       _G.agents[label] = _G.agents[label] or {}
       local buf = 100 + #_G.added
       table.insert(_G.agents[label], { bufnr = buf, icon = '·', state = 'idle', text = prompt, prompt = prompt })
       table.insert(_G.added, { label, prompt })
       return buf
     end
-    agents.remove = function(name, ws, bufnr)
-      local label = projects.label(name, ws)
-      _G.agents[label] = vim.tbl_filter(function(g) return g.bufnr ~= bufnr end, _G.agents[label])
-      table.insert(_G.removed, { label, bufnr })
+    agents.remove = function(g)
+      local label = g.server.label
+      _G.agents[label] = vim.tbl_filter(function(x) return x.bufnr ~= g.bufnr end, _G.agents[label])
+      table.insert(_G.removed, { label, g.bufnr })
       return true
     end
-    agents.open = function(name, ws, bufnr)
-      table.insert(_G.opened, { projects.label(name, ws), bufnr })
+    agents.open = function(g)
+      table.insert(_G.opened, { g.server.label, g.bufnr })
     end
   ]],
     { agents or {} }

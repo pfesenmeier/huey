@@ -12,7 +12,7 @@ local start_bare = function() child.restart({ '-u', 'NONE', '--cmd', 'set rtp+=.
 
 local T = new_set({ hooks = { pre_case = start_bare, post_once = child.stop } })
 
-T['sets up alone'] = new_set({ parametrize = { { 'term' }, { 'termlink' }, { 'projects' }, { 'presentation' } } })
+T['sets up alone'] = new_set({ parametrize = { { 'term' }, { 'termlink' }, { 'projects' }, { 'agents' }, { 'presentation' } } })
 
 T['sets up alone']['without other modules'] = function(name)
   local args = name == 'projects' and { { store = vim.fn.tempname() } } or {}
@@ -23,12 +23,11 @@ T['sets up alone']['without other modules'] = function(name)
   eq(child.lua_get('package.loaded["huey.explorer"] == nil'), true)
 end
 
-T['agents sets up with only projects'] = function()
+T['agents lists this nvim without other modules'] = function()
   child.lua('require("huey.agents").setup()')
-  eq(child.lua_get('type(HueyAgents.list)'), 'function')
-  eq(child.lua_get('package.loaded["mini.pick"] == nil'), true)
-  eq(child.lua_get('package.loaded["huey.explorer"] == nil'), true)
+  eq(child.lua_get('#HueyAgents.list()'), 0)
   eq(child.lua_get('package.loaded["huey.term"] == nil'), true)
+  eq(child.lua_get('package.loaded["huey.projects"] == nil'), true)
 end
 
 T['projects does not load agents'] = function()
