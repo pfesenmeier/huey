@@ -14,9 +14,13 @@ local code_after = function(b)
   return ''
 end
 
--- A module's header, which starts with its tag, e.g. `*huey.term*`
-local is_header = function(b)
-  return b:has_descendant(function(x) return type(x) == 'string' and x:find('^%*huey[%w.]*%*') ~= nil end)
+-- A block meant for the help: a module's header, which starts with its tag
+-- (e.g. `*huey.term*`), or any block with an explicit `@tag`
+local is_doc = function(b)
+  return b:has_descendant(function(x)
+    if type(x) == 'string' then return x:find('^%*huey[%w.]*%*') ~= nil end
+    return type(x) == 'table' and x.info ~= nil and x.info.id == '@tag'
+  end)
 end
 
 -- Leave helpers out of the help: a `---` block on an `H.*` function or on a
@@ -24,7 +28,7 @@ end
 hooks.block_pre = function(b)
   local after = code_after(b)
   local internal = after:find('^H%.') or after:find('^local ')
-  if internal and not is_header(b) then return b:clear_lines() end
+  if internal and not is_doc(b) then return b:clear_lines() end
   MiniDoc.default_hooks.block_pre(b)
 end
 
@@ -43,10 +47,9 @@ local modules = {
   'termlink',
 }
 
--- Files documented in another module's help, by module
-local sources = {
-  term = { 'lua/huey/term.lua', 'lua/huey/status.lua' },
-}
+-- Files documented in another module's help, by module. 'lua/huey/status.lua'
+-- is internal and has no help.
+local sources = {}
 
 for _, m in ipairs(modules) do
   local input = sources[m] or { 'lua/huey/' .. m .. '.lua' }

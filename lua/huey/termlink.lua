@@ -1,38 +1,57 @@
 --- *huey.termlink* Clickable OSC 8 links in terminal buffers
 ---
+--- MIT License Copyright (c) 2026 Paul Fesenmeier
+---
+--- ==============================================================================
+---
+--- Features:
+---
+--- - Keeps the target of every OSC 8 hyperlink a program prints in a
+---   |:terminal| buffer, which nvim otherwise drops. Works for Claude Code,
+---   `rg --hyperlink-format`, `ls --hyperlink`, `eza --hyperlink`.
+---
+--- - Opens a link with a click or `gf` on it: files in the terminal's window
+---   (`<C-o>` goes back), at the line of a `#L12` / `#12` fragment; other URIs with
+---   |vim.ui.open()|.
+---
+--- - A click off a link behaves as usual, so clicking and selecting text are
+---   untouched.
+---
+--- - Sets `$FORCE_HYPERLINK` so programs that only link in terminals they
+---   recognise (Claude Code among them) link in nvim too.
+---
+--- # How it works ~
+---
+--- |TermRequest| delivers each OSC 8 open and close with a buffer-relative
+--- cursor position, so the pair brackets an exact byte range, recorded as an
+--- extmark. Nothing is guessed from screen text. That matters: Claude Code
+--- shows a shortened path but links the absolute one, so scraping the screen
+--- could not recover the target.
+---
+--- # Dependencies ~
+---
+--- Needs no other huey module and no other plugin.
+---
 --- # Setup ~
 ---
---- `require('huey.termlink').setup(opts)` sets the global `HueyTermLink`.
---- Needs no other module. See |TermLinkOpts| for `opts`.
+--- This module needs a setup with `require('huey.termlink').setup({})`
+--- (replace `{}` with your `config` table). It creates the global Lua table
+--- `HueyTermLink`, which you can use for scripting or manually (with
+--- `:lua HueyTermLink.*`). Terminals already open get links from then on.
 ---
---- # Description ~
+--- See |HueyTermLink.config| for `config` structure and default values.
 ---
---- Makes OSC 8 hyperlinks in ':terminal' buffers clickable.
+--- # Limitations ~
 ---
---- Neovim is the terminal emulator for a ':terminal' buffer, and it does nothing
---- with OSC 8. So a CLI that emits hyperlinks (Claude Code, `rg
---- --hyperlink-format`, `ls --hyperlink`, `eza --hyperlink`) renders the link
---- text but drops the target. This module keeps the target.
----
---- 'TermRequest' delivers each OSC 8 open/close with a buffer-relative cursor
---- position, so the pair brackets an exact byte range -- recorded as an extmark,
---- with no pattern-matching of screen text. That matters beyond tidiness: Claude
---- Code renders a *shortened* path but links the absolute one, so scraping the
---- screen could not recover the target even in principle.
----
---- Claude Code only emits hyperlinks for terminals it recognises, which does not
---- include us; `setup()` sets $FORCE_HYPERLINK to override that check.
----
---- Limitations:
---- * Claude Code only links a tool result's path in its verbose transcript
----   view. The default view collapses it to "Read 1 file", which carries no
----   path and so emits no link. Set `"viewMode": "verbose"` in
----   Claude Code's 'settings.json' (or run `claude --verbose`).
---- * Claude Code puts no line number in the URI (its `Read 15 lines` suffix is
----   rendered outside the link), so its links open at line 1. Producers that do
----   emit a `#line` fragment jump to it.
---- * Only hyperlinked text is clickable. Paths printed in prose stay inert --
----   the deliberate trade for never guessing wrong.
+--- - Claude Code only links a tool result's path in its verbose transcript
+---   view. The default view collapses it to "Read 1 file", which has no path
+---   and so no link. Set `"viewMode": "verbose"` in Claude Code's
+---   `settings.json`, or run `claude --verbose`.
+--- - Claude Code puts no line number in the link, so its links open at line 1.
+--- - Only linked text is clickable. Paths printed as plain text stay inert,
+---   in exchange for never opening the wrong file.
+---@tag HueyTermLink
+
 local HueyTermLink = {}
 local H = {}
 
@@ -49,29 +68,51 @@ local H = {}
 --- @field notify? boolean            warn when a click hits no link; default true
 --- @field stay_in_terminal? boolean  a click in Terminal mode stays there; default true
 
-local defaults = {
-  -- A plain click is safe here: a link is an exact OSC 8 range, not a guess at
-  -- what looks like a path, so a click either lands inside one or it does not.
-  -- A miss is replayed unmapped, leaving ordinary clicking and drag-selection
-  -- untouched.
-  --
-  -- Ctrl+click is deliberately not bound. Windows Terminal claims that gesture
-  -- and never forwards the press -- with raw mouse reporting a single Ctrl+click
-  -- emits nothing under '?1000h' and only a release under the '?1002h' Nvim
-  -- uses, and "experimental.detectURLs": false does not stop it. Supporting it
-  -- meant also binding '<C-LeftRelease>', which is not worth carrying when a
-  -- plain click already works everywhere.
+--- Module config
+---
+--- Default values:
+---@eval return MiniDoc.afterlines_to_code(MiniDoc.current.eval_section)
+---
+--- # Options ~
+---
+--- `mouse_key` - key that opens the link under the mouse, or `false` for
+--- none. Mapped in terminal buffers only. A plain click is safe: a link is an
+--- exact range, so a click either lands in one or is replayed unmapped.
+--- Ctrl+click is not used because Windows Terminal never forwards it.
+---
+--- `mouse_modes` - modes `mouse_key` is mapped in.
+---
+--- `cursor_key` - Normal mode key that opens the link under the cursor, or
+--- `false` for none. Mapped in terminal buffers only.
+---
+--- `force_hyperlink` - set `$FORCE_HYPERLINK=1`, inherited by every program
+--- this nvim starts, so they link even though they don't know nvim's terminal.
+---
+--- `notify` - warn when `cursor_key` finds no link.
+---
+--- `stay_in_terminal` - a click off a link in Terminal mode leaves it, as
+--- |terminal-input| does without mouse reporting; with this, letting go of
+--- the button returns to Terminal mode. A drag still ends in Visual mode.
+HueyTermLink.config = {
+  -- Opens the link under the mouse; any other click works as usual
   mouse_key = '<LeftMouse>',
   mouse_modes = { 't', 'n' },
+
+  -- Opens the link under the cursor in Normal mode
   cursor_key = 'gf',
+
+  -- Set $FORCE_HYPERLINK for programs this nvim starts
   force_hyperlink = true,
+
+  -- Warn when `cursor_key` finds no link
   notify = true,
-  -- A click off a link in Terminal mode is replayed, and with mouse reporting
-  -- off ":h terminal-input" drops terminal focus for it. When the click lands
-  -- in the same window, the release re-enters Terminal mode. A drag ends in
-  -- Visual mode instead, so selecting text still works.
+
+  -- Return to Terminal mode after a click off a link
   stay_in_terminal = true,
 }
+--minidoc_afterlines_end
+
+local defaults = HueyTermLink.config
 
 H.opts = defaults
 H.ns = vim.api.nvim_create_namespace('HueyTermLink')
@@ -472,6 +513,8 @@ H.mouse_pos = function()
   return pos.winid, pos.line - 1, pos.column - 1
 end
 
+--- Opens the link under the mouse, or replays the click when there is none.
+--- What `mouse_key` runs.
 HueyTermLink.open_at_mouse = function()
   -- Sampled before anything yields: the pointer can move, and the alternate
   -- screen is repainted continuously.
@@ -505,6 +548,8 @@ H.on_release = function()
   return reenter and '<LeftRelease><Cmd>startinsert<CR>' or '<LeftRelease>'
 end
 
+--- Opens the link under the cursor, warning when there is none (see `notify`
+--- in |HueyTermLink.config|). What `cursor_key` runs.
 HueyTermLink.open_at_cursor = function()
   local win = vim.api.nvim_get_current_win()
   local cursor = vim.api.nvim_win_get_cursor(win) -- {1-based row, 0-based byte col}
@@ -602,9 +647,18 @@ H.create_autocmds = function()
   })
 end
 
---- @param opts TermLinkOpts?
-HueyTermLink.setup = function(opts)
-  H.opts = vim.tbl_deep_extend('force', defaults, opts or {})
+--- Module setup
+---
+---@param config table|nil Module config table. See |HueyTermLink.config|.
+---
+---@usage >lua
+---   require('huey.termlink').setup() -- use default config
+---   -- OR
+---   require('huey.termlink').setup({ cursor_key = false })
+--- <
+HueyTermLink.setup = function(config)
+  H.opts = vim.tbl_deep_extend('force', defaults, config or {})
+  HueyTermLink.config = H.opts
   _G.HueyTermLink = HueyTermLink
 
   -- Claude Code (and anything else using the `supports-hyperlinks` package)

@@ -1,171 +1,105 @@
 --- *huey.projects* One nvim server per jj workspace
 ---
---- Needs no other huey module and no 'mini.nvim'. The pickers
---- (|HueyProjects.pick()|, |HueyProjects.pick_add()|, |HueyProjects.pick_bots()|)
---- use 'mini.pick' when it is set up, and |vim.ui.select()| otherwise. With
---- |vim.ui.select()| the agent picker has no preview and does not refresh while
---- open. Agents get their state from |huey.term| in each server.
+--- MIT License Copyright (c) 2026 Paul Fesenmeier
 ---
---- Needs `jj` for workspaces: without it, or in a folder that is not a jj repo,
---- a project has only its `default` workspace. |HueyProjects.pick_add()| lists
---- folders with `fd`; without it, it asks for a path. `jjui` is needed only to
---- open it from the explorer.
+--- ==============================================================================
 ---
---- Picker + commands for swapping the current nvim UI between headless servers
---- via the 0.12 built-in `:connect`. The lib spawns a server with
---- `nvim --listen <sock> --headless` on demand and runs `:connect <sock>` from the
---- TUI.
+--- Features:
 ---
---- There is one server per jj workspace of each project, listening on
---- `<server_dir>/<project>/<workspace>.sock`. The project's own folder is the
---- `default` workspace, so a project that is not a jj repo has just that one.
---- Moving between workspaces is a `:connect` to another server, not a `:cd`. A
---- server is shown and typed as its project name for `default`, and as
---- `<project>/<workspace>` otherwise (`nvim/feature`).
+--- - A list of projects: folders you work in, each with a name. Pinned in the
+---   config, or added with `:ProjectAdd` to a JSON file every nvim shares.
+---
+--- - One headless nvim server per jj workspace of each project, started on
+---   demand and listening on `<server_dir>/<project>/<workspace>.sock`. The
+---   project's own folder is its `default` workspace, so a folder that is not
+---   a jj repo has just that one.
+---
+--- - Moves your UI between servers with the built-in `:connect`, rather than
+---   `:cd`, so every workspace keeps its own buffers, windows and terminals.
+---
+--- - Creates and removes jj workspaces outside the repo, in
+---   `<workspace_dir>/<project>/<workspace>`.
+---
+--- - Starts, lists, opens and stops agents (terminals running `agent_cmd`)
+---   in any server over RPC. |huey.explorer| is built on this.
+---
+--- - Pickers for workspaces, folders to add and agents.
+---
+--- # Concepts ~
+---
+--- - Label: how a server is shown and typed. The project name for its
+---   `default` workspace, `<project>/<workspace>` otherwise (`nvim/feature`).
+--- - Current project and workspace: the ones whose socket this server listens
+---   on, whatever its cwd. An nvim that is no project server (the UI's own)
+---   goes by cwd: a project's folder, or a workspace under
+---   `<workspace_dir>/<project>/`.
+--- - The UI's own nvim is no project server, and is not reachable through
+---   this module. Connecting to a project whose path is the UI's startup
+---   directory starts a separate server for it, and leaves the UI's own
+---   session idle in the background.
+--- - `:detach` (built-in) drops the UI off a server without stopping it.
+---
+--- # Dependencies ~
+---
+--- Needs no other huey module and no other plugin.
+---
+--- - 'mini.pick', when set up, for the pickers. Otherwise they use
+---   |vim.ui.select()|, and the agent picker has no preview and does not
+---   refresh while open.
+--- - `jj` for workspaces. Without it, or in a folder that is not a jj repo, a
+---   project has only its `default` workspace.
+--- - `fd` for the folder list of |HueyProjects.pick_add()|. Without it and
+---   'mini.pick', it asks for a path.
+--- - |huey.term| in each server, for agent states.
 ---
 --- # Setup ~
 ---
---- >lua
---- require("huey.projects").setup({
----   -- store = vim.fn.stdpath("data") .. "/projects.json",  -- default
----   -- pinned = {},  -- default; e.g. { { name = "nvim", path = "~/nvim" } }
----   -- server_dir = vim.fn.stdpath("run") .. "/projects",     -- default
----   -- workspace_dir = vim.fn.stdpath("data") .. "/workspaces", -- default
----   -- agent_cmd = { "claude" },  -- default; the prompt is appended
---- })
---- <
+--- This module needs a setup with `require('huey.projects').setup({})`
+--- (replace `{}` with your `config` table). It creates the global Lua table
+--- `HueyProjects`, which you can use for scripting or manually (with
+--- `:lua HueyProjects.*`), and the commands below.
 ---
---- The list is `pinned` followed by the entries in `store`, a JSON array of
---- `{ "name": ..., "path": ... }` that `<leader>pa` appends to. Pinned projects
---- always come first and can't be removed. A stored path that is already listed is skipped. The file can be
---- edited by hand; every server re-reads it when it changes, so a project added in
---- one server shows up in the others.
+--- See |HueyProjects.config| for `config` structure and default values.
+---
+--- Set it up early (not lazily) when a start screen lists projects: >lua
+---
+---   require('mini.starter').setup({
+---     header = function() return 'Project: ' .. HueyProjects.current_name() end,
+---     items = { HueyProjects.starter_items },
+---   })
+--- <
+--- # Commands ~
+---
+--- - `:ProjectAdd [dir]` - add `dir` as a project named after its folder, or
+---   pick a folder under home (`fd`, up to 4 levels deep, skipping hidden
+---   folders, `Library`, `node_modules` and anything gitignored). A name
+---   already in use gets its parent folder prefixed (`work-api`).
+--- - `:ProjectConnect <label>` - connect the UI to that server, starting it if
+---   needed.
+--- - `:ProjectStop <label>` - stop that server, or every server of a project
+---   given by name, and leave the UI where it is.
+--- - `:ProjectQuit` - stop this server and land on the next running one
+---   (project order, then workspace order, wrapping), or quit when there is
+---   none. See |HueyProjects.quit()|.
+--- - `:ProjectBots` - pick an agent in any running server. See
+---   |HueyProjects.pick_bots()|.
 ---
 --- # Mappings ~
 ---
---- The module creates the `:Project*` commands and no mappings. The keys named
---- below are suggestions: >lua
+--- The module creates no mappings. Suggested ones: >lua
+---
 ---   local p = require('huey.projects')
 ---   vim.keymap.set('n', '<Leader>pa', p.pick_add, { desc = 'Add project' })
 ---   vim.keymap.set('n', '<Leader>fw', p.pick, { desc = 'Workspaces' })
 ---   vim.keymap.set('n', '<Leader>fB', p.pick_bots, { desc = 'Agents' })
 ---   vim.keymap.set('n', '<Leader>wq', p.quit, { desc = 'Quit server' })
 --- <
---- # Surface ~
+--- # Limitations ~
 ---
---- - `<leader>pa` / `:ProjectAdd [dir]` — pick a folder under home (`fd`, up to 4
----   levels deep, skipping hidden folders, `Library`, `node_modules` and anything
----   gitignored) and add it as a project named after the folder. A name already in
----   use gets its parent folder prefixed (`work-api`). With `dir`, adds that folder
----   without a picker. Without `fd` and 'mini.pick', it asks for a path.
---- - `<leader>fw` — pick a workspace of any project, `●` when its
----   server is running. Confirming spawns the server if needed, then `:connect`s
----   the current UI.
---- - The current project and workspace are the ones whose socket this server
----   listens on, whatever its cwd. An nvim that is no project server (the TUI's
----   own) goes by cwd: a project's folder or a workspace under
----   `<workspace_dir>/<project>/`.
---- - `<leader>wq` / `:ProjectQuit` — stop **this** server and land on the next
----   running one (project order, then workspace order, wrapping); from an nvim
----   that is no project server, the first running one. One `:connect!`, whose bang
----   stops the server it detaches from; ordering rules out anything else, since the
----   mapping runs *inside* the server being closed. Quits outright when no other
----   server is running.
---- - `:ProjectConnect <name>[/<workspace>]` — same flow as picker confirm.
---- - `<leader>fB` / `:ProjectBots` — pick a terminal that has a status icon (the
----   same OSC 7501 icon the tabline shows, from `huey/term.lua`) in any **running**
----   server. Rows are labelled with the server, read live from each one, and
----   refresh every second while the picker is open, so they never show a cached status. A terminal whose
----   process exits loses its working/blocked/idle icon; done and error stay until the
----   buffer is wiped. A running terminal that has reported a status before stays
----   listed with an idle `·` after it clears its status with `state=clear`. Each row shows the terminal's title (`b:term_title`, set by
----   OSC 0/2) in place of its buffer name, minus a leading state glyph; Claude Code
----   titles itself with a short topic summary. Terminals with no useful title fall
----   back to the buffer name. Preview shows the buffer's lines as they are in its own
----   server; confirming switches that server to the buffer, then `:connect`s to it.
---- - `:ProjectStop <name>[/<workspace>]` — RPC-quit a workspace's server and
----   clean up the socket; a bare project name stops all of the project's servers.
----   Unlike `<leader>wq`, this can target a server other than the current one, and
----   leaves the UI where it is.
----
---- - `<leader>ea` — the explorer opened straight to the agents of every workspace
----   of the current project, as `<Tab>` in its workspace pane shows them, or of
----   every project outside one.
----
---- - `<leader>ew` — the explorer opened straight to the workspaces of the current
----   project, with the cursor on the current workspace. Outside a project it
----   does nothing but say so.
----
---- - `<leader>ep` — project explorer (`lua/huey/explorer.lua`), a floating pane
----   in the style of 'mini.files'. Ahead of each project is the state of its
----   most urgent agent (e.g. `⏸` blocked, `∿` working, `●` done), `·` when a
----   server runs with no agents, and nothing when none runs. `<CR>` connects to the default workspace of the project under the
----   cursor; delete its line and press `=` to drop it from the list, after a
----   confirm prompt. Its servers stop, taking their agents with them, but nothing
----   on disk is touched. A pinned project and the one this nvim is in stay. `l` opens its jj workspaces in a pane to the right (`default` first,
----   marked the same way from their own agents), and `h` goes back. `<CR>` on a workspace connects to its
----   server, starting it if needed. The workspace pane is editable: add a line and press `=`
----   to create a workspace by that name, after a confirm prompt. Each one is a
----   `jj workspace add` at `<workspace_dir>/<project>/<name>`, outside the repo,
----   sharing the parent of the project's working copy. Deleting a line and
----   pressing `=` removes that workspace: its server stops, taking its agents with
----   it, then `jj workspace forget` and its folder is deleted. `default` and the
----   workspace this nvim is in are never removed. Renaming a line deletes the old
----   workspace and creates the new one.
----
----   Edits stay with their pane when you move to another one, until the explorer
----   closes, and `=` in any pane applies the edits of every pane after one prompt,
----   as in 'mini.files'. So you can delete a workspace in two projects, go back to
----   the project pane and press `=` once for both.
----
----   `l` on a workspace opens a third pane: the agent terminals in that
----   workspace's server, the same ones `<leader>fB` lists (empty when the server
----   is stopped). Each line shows what the agent's terminal title says it is
----   working on. Ahead of it come its status icon and state (with why it is
----   blocked or how far along it is, e.g. `blocked(permission)` or `working 40%`,
----   colored by state), how long it has been in that state, and how long it has
----   been running. After it come the message it is blocked on and the prompt it
----   started with, dimmed, once that differs from the line, each in a column that
----   lines up from agent to agent. The pane re-reads its
----   agents every second, keeping the cursor on the same agent, except while it
----   has unsynced edits. Long lines and prompts are cut short with `…`. `<CR>` switches that server to the agent's terminal and
----   connects to it. Add a line and press `=` to start `agent_cmd` with the line
----   as its prompt, after a confirm prompt; it starts the server if needed and
----   runs in a new terminal buffer there without changing what that server shows.
----   It is listed with its prompt until it reports a status. Deleting a line and
----   pressing `=` deletes that agent's terminal buffer, which stops it; `h` goes back.
----
----   `<Tab>` in the project pane swaps it for the agents of every running server;
----   in the workspace pane, for those of every workspace of the project. Each row
----   also names the workspace it runs in, in a column ahead of the line. These
----   panes span several servers, so they can only stop agents: start them from a
----   single workspace's pane. `<Tab>` or `h` there swaps back to the pane it
----   replaced. `<Tab>` in a single workspace's agent pane does nothing.
----
----   Every project and workspace line counts its agents by state after its name,
----   most urgent first and coloured by state, e.g. `⏸1 ∿2` for one agent waiting
----   on the user and two working; an agent with no status yet counts as idle.
----   Each state's count and the path after the tally sit in columns that line up
----   from line to line, with a blank where a line has none of a state.
----   While the explorer is open it re-reads the agents every second and redraws
----   the tallies and the agent pane. A pane with unsynced edits, or one being
----   typed in, is left alone until they are synced.
----
----   An agent pane hides every pane left of it while it is open, however wide
----   the screen, and its title names what it lists: `Agents - cloud/default` for
----   one workspace, `Agents - cloud/*` for every workspace of a project, and
----   just `Agents` for every project. When the other panes don't all fit across
----   the screen, the ones on the left are hidden until there is room again, as in
----   'mini.files'.
----
---- `:detach` (built-in) drops the UI off a project without stopping it.
----
---- There is no `home` entry. The TUI's own server is not registered in
---- `server_dir`, so it is not reachable through this module: connecting to the
---- project whose path matches the TUI's startup directory spawns a *separate*
---- headless server for it and leaves the TUI's original session idle in the
---- background.
----
+--- - Not supported on Windows, where agent statuses can't reach nvim.
+--- - On macOS a socket path is capped at 104 bytes, so long project and
+---   workspace names can fail to start a server.
+---@tag HueyProjects
 
 local HueyProjects = {}
 
@@ -193,19 +127,59 @@ local function default_server_dir()
   return tmp .. '/nvim-projects-' .. (vim.env.USER or vim.env.LOGNAME or 'user')
 end
 
-local defaults = {
-  -- JSON list of { name = string, path = string }; `<Leader>wa` appends to it
+--- Module config
+---
+--- Default values:
+---@eval return MiniDoc.afterlines_to_code(MiniDoc.current.eval_section)
+---
+--- # Options ~
+---
+--- `store` - JSON file holding a list of `{ "name": ..., "path": ... }`.
+--- `:ProjectAdd` appends to it, and it can be edited by hand. Every server
+--- re-reads it when it changes, so a project added in one shows up in all.
+---
+--- `pinned` - projects always listed first, whatever the store holds, as
+--- `{ name = ..., path = ... }`. They can't be removed. A stored project with
+--- the same path is skipped. Example: >lua
+---   require('huey.projects').setup({
+---     pinned = { { name = 'nvim', path = '~/nvim' } },
+---   })
+--- <
+--- `server_dir` - where servers listen, as `<server_dir>/<project>/<ws>.sock`.
+--- It must be the same in every nvim. Without `$XDG_RUNTIME_DIR` (e.g. on
+--- macOS) `stdpath('run')` differs per process, so `$TMPDIR` is used instead.
+---
+--- `workspace_dir` - new jj workspaces go in
+--- `<workspace_dir>/<project>/<workspace>`, outside the repo, so they never
+--- show up in its own file listings.
+---
+--- `agent_cmd` - what |HueyProjects.add_agent()| runs in a new terminal, with
+--- the prompt appended as the last argument.
+HueyProjects.config = {
+  -- JSON list of projects that `:ProjectAdd` appends to
+  --minidoc_replace_start store = <stdpath('data')>/projects.json,
   store = vim.fn.stdpath('data') .. '/projects.json',
-  -- Always listed first, whatever the store holds
+  --minidoc_replace_end
+
+  -- Projects always listed first
   pinned = {},
+
+  -- Where servers listen
+  --minidoc_replace_start server_dir = <stdpath('run')>/projects, -- $TMPDIR/nvim-projects-<user> without $XDG_RUNTIME_DIR
   server_dir = default_server_dir(),
-  -- New jj workspaces go in `<workspace_dir>/<project>/<workspace>`, outside
-  -- the repo, so they never show up in its own file listings
+  --minidoc_replace_end
+
+  -- Where new jj workspaces go
+  --minidoc_replace_start workspace_dir = <stdpath('data')>/workspaces,
   workspace_dir = vim.fn.stdpath('data') .. '/workspaces',
-  -- What `HueyProjects.add_agent()` runs, with the prompt appended as the last argument
+  --minidoc_replace_end
+
+  -- What a new agent runs, with its prompt appended
   agent_cmd = { 'claude' },
 }
+--minidoc_afterlines_end
 
+local defaults = HueyProjects.config
 local opts = defaults
 
 -- Each jj workspace of a project gets its own server, at
@@ -239,7 +213,7 @@ local function has_pick() return rawget(_G, 'MiniPick') ~= nil end
 
 -- Asks for one of `items` (each with a `text`) with `vim.ui.select()`, and
 -- passes it to `choose`, unless nothing was picked.
-local function select(items, prompt, choose)
+local function ui_select(items, prompt, choose)
   if #items == 0 then return vim.notify(('projects: nothing to pick for %s'):format(prompt)) end
   vim.ui.select(items, {
     prompt = prompt,
@@ -595,7 +569,7 @@ function HueyProjects.pick()
     if not item then return end
     vim.schedule(function() HueyProjects.connect(item.project, item.workspace) end)
   end
-  if not has_pick() then return select(items, 'Projects', choose) end
+  if not has_pick() then return ui_select(items, 'Projects', choose) end
   MiniPick.start({ source = { name = 'Projects', items = items, choose = choose } })
 end
 
@@ -676,7 +650,7 @@ function HueyProjects.pick_add()
     end
     return vim.system(fd_cmd, { cwd = home, text = true }, function(out)
       local items = fd_items(vim.split(out.stdout or '', '\n'))
-      vim.schedule(function() select(items, 'Add project', choose) end)
+      vim.schedule(function() ui_select(items, 'Add project', choose) end)
     end)
   end
 
@@ -806,7 +780,7 @@ function HueyProjects.pick_bots()
     )
   end
   -- a plain list: no preview, and it does not refresh while open
-  if not has_pick() then return select(items, 'Agents', choose) end
+  if not has_pick() then return ui_select(items, 'Agents', choose) end
 
   local texts = function(list)
     return table.concat(vim.tbl_map(function(i) return i.text end, list), '\n')
@@ -1241,6 +1215,9 @@ function HueyProjects.current_index()
   end
 end
 
+--- Name of the current project, or the cwd's folder name outside one. See
+--- the concepts in |huey.projects|.
+--- @return string
 function HueyProjects.current_name()
   local i = HueyProjects.current_index()
   if i then return list()[i].name end
@@ -1272,8 +1249,13 @@ end
 --- `HueyProjects.current_name()`, with the workspace after a slash unless it is
 --- `default`, e.g. 'nvim/feature'.
 --- @return string
-function HueyProjects.current_label() return HueyProjects.label(HueyProjects.current_name(), HueyProjects.current_workspace()) end
+function HueyProjects.current_label()
+  return HueyProjects.label(HueyProjects.current_name(), HueyProjects.current_workspace())
+end
 
+--- Items for 'mini.starter', one per project in the `Projects` section,
+--- connecting to its `default` workspace.
+--- @return table[]
 function HueyProjects.starter_items()
   local items = {}
   for _, p in ipairs(list()) do
@@ -1317,8 +1299,19 @@ function HueyProjects.quit()
   HueyProjects.connect(target.project, target.workspace, true)
 end
 
-function HueyProjects.setup(user)
-  opts = vim.tbl_extend('force', defaults, user or {})
+--- Module setup
+---
+---@param config table|nil Module config table. See |HueyProjects.config|.
+---
+---@usage >lua
+---   require('huey.projects').setup() -- use default config
+---   -- OR
+---   require('huey.projects').setup({}) -- replace {} with your config table
+--- <
+function HueyProjects.setup(config)
+  opts = vim.tbl_extend('force', defaults, config or {})
+  HueyProjects.config = opts
+  _G.HueyProjects = HueyProjects
   cache = {}
   if not is_win then vim.fn.mkdir(opts.server_dir, 'p') end
 

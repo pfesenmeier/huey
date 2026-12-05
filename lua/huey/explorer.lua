@@ -1,58 +1,238 @@
 --- *huey.explorer* Explore projects, workspaces and agents
 ---
+--- MIT License Copyright (c) 2026 Paul Fesenmeier
+---
+--- ==============================================================================
+---
+--- Features:
+---
+--- - Floating panes, side by side like 'mini.files': projects, then the jj
+---   workspaces of one project, then the agents in one workspace's server.
+---   See |HueyExplorer-navigation|.
+---
+--- - Edit a pane like a buffer and press `=` to apply every pane's edits after
+---   one prompt: create and remove workspaces, start and stop agents, drop
+---   projects from the list. See |HueyExplorer-manipulation|.
+---
+--- - Every project and workspace line shows its most urgent agent and counts
+---   its agents by state. Agent lines show state, time in that state, age, what
+---   the agent is working on and what it is blocked on. See |HueyExplorer-agents|.
+---
+--- - Spans every nvim server of |huey.projects|: it reads them once a second
+---   over RPC while open, and every few seconds for |HueyExplorer.statusline()|.
+---   See |HueyExplorer-architecture|.
+---
+--- # Dependencies ~
+---
+--- - |huey.projects|, for the projects, workspaces and servers. Set it up first
+---   with |HueyProjects.setup()|; the explorer reads its config.
+--- - |huey.term| in every project server, for agent states. Without it agent
+---   panes list only the agents the explorer started, with no state.
+--- - `jj` for workspaces, `jjui` for `J`.
+---
 --- # Setup ~
 ---
---- Needs no setup: `require('huey.explorer').open()` opens it. It uses
---- |huey.projects| for the projects and workspaces, so configure that module
---- with |HueyProjects.setup()| first. Agent states come from |huey.term| in each
---- project server: without it the agent panes list only the agents the
---- explorer started, with no state.
+--- This module needs no setup: call |HueyExplorer.open()| and friends.
+--- |HueyExplorer.setup()| only creates the global Lua table `HueyExplorer`,
+--- for use with `:lua HueyExplorer.*`. It creates no mappings; suggested ones: >lua
 ---
---- Suggested mappings: >lua
 ---   local explorer = require('huey.explorer')
 ---   vim.keymap.set('n', '<Leader>ep', explorer.open, { desc = 'Projects' })
 ---   vim.keymap.set('n', '<Leader>ew', explorer.open_workspaces, { desc = 'Workspaces' })
 ---   vim.keymap.set('n', '<Leader>ea', explorer.open_agents, { desc = 'Agents' })
 --- <
---- `Explorer.statusline()` returns a short tally of every agent, for a
---- statusline.
+--- Show the agent count in 'mini.statusline' with |HueyExplorer.statusline()|.
 ---
---- # Description ~
+--- # Highlight groups ~
 ---
---- Huey explorer: floating panes for moving between projects, a la 'mini.files'.
---- The left pane lists projects: `<CR>` connects the UI to the default
---- workspace of the one under the cursor and `l` opens its jj workspaces in a
---- pane to the right. Every workspace has its own server, and there `<CR>`
---- connects the UI to the one under the cursor. That pane is editable: add a
---- line and press `=` to create a workspace by that name; a line
---- `<workspace>/<prompt>` also starts an agent with that prompt there, as
---- 'mini.files' makes `dir/file`. `l` there opens the
---- agent terminals of that workspace's server, where a new line and `=` start
---- an agent with that line as its prompt. In every pane, deleting a line and
---- pressing `=` removes what it names: a project leaves the list and its
---- servers stop, a workspace
---- is forgotten by jj and deleted from disk along with its server, and an
---- agent's terminal is deleted. Edits stay with their pane when you move to
---- another one, until the explorer closes, and `=` in any pane applies the
---- edits of every pane after one prompt, as in 'mini.files'. `<Tab>` swaps the project pane for the agents
---- of every project, or the workspace pane for the agents of every workspace of
---- the project; press it again to swap back. Agent panes show each agent's
---- state and how long it has been in it. Every project and workspace line
---- counts its agents by state, and every pane keeps up with the agents while it
---- is open. An agent pane hides every pane left of it while it is open, and
---- its title names what it lists, e.g. `Agents - cloud/default`. When the
---- other panes don't all fit across the screen, the ones on the left are
---- hidden until there is room again, as in 'mini.files'.
---- `J` on a project or workspace connects to it and shows its first running
---- jjui terminal, starting one if there is none; the project pane uses the
---- default workspace. It does nothing in agent panes.
---- `Explorer.open_agents()` opens straight to the agents of every project, and
---- `Explorer.open_workspaces()` to the workspaces of the current one.
---- See 'lua/huey/projects.lua'.
+--- The explorer defines no groups of its own. It uses:
+--- - `DiagnosticWarn`, `DiagnosticError`, `DiagnosticInfo`, `DiagnosticOk`,
+---   `Comment` - agent states blocked, error, working, done, idle.
+--- - `Title` - the current project and workspace.
+--- - `Directory` - the workspace column of agent panes that span workspaces.
+--- - `Comment` - paths, prompts and other secondary text.
+---
+--- # Buffers ~
+---
+--- Panes are scratch buffers named `huey://projects`,
+--- `huey://workspaces/<project>` and `huey://agents/<label>`, with filetype
+--- `hueyexplorer`. They are deleted when the explorer closes.
+---@tag HueyExplorer
+
+--- # Navigation ~
+---
+--- The explorer opens on the project pane in the top left corner, with the
+--- cursor on the current project. Ahead of each project is the state of its
+--- most urgent agent (e.g. `⏸` blocked, `∿` working, `●` done), `·` when a
+--- server runs with no agents, and nothing when none runs.
+---
+--- Mappings, all buffer-local:
+---
+--- Projects pane:
+--- - `<CR>`  - connect the UI to the project's `default` workspace.
+--- - `l`     - open the project's jj workspaces in a pane to the right.
+--- - `<Tab>` - swap the pane for the agents of every running server.
+--- - `J`     - connect to the `default` workspace and show its first running
+---             jjui terminal, starting one if there is none.
+--- - `=`     - apply the edits of every pane.
+--- - `q`, `<Esc>` - close.
+---
+--- Workspaces pane (`default` first, marked like projects):
+--- - `<CR>`  - connect the UI to the workspace's server, starting it if needed.
+--- - `l`     - open the agents in the workspace's server.
+--- - `<Tab>` - swap the pane for the agents of every workspace of the project.
+--- - `J`     - jjui in that workspace, as above.
+--- - `h`     - back to projects.
+--- - `=`, `q` - as above.
+---
+--- Agents pane:
+--- - `<CR>`  - switch the agent's server to its terminal and connect to it.
+--- - `h`     - back. In a pane opened with `<Tab>`, `<Tab>` goes back too.
+--- - `=`, `q` - as above.
+---
+--- An agent pane hides every pane left of it while it is open, and its title
+--- names what it lists: `Agents - cloud/default` for one workspace,
+--- `Agents - cloud/*` for every workspace of a project, and `Agents` for every
+--- project. When the other panes don't all fit across the screen, the ones on
+--- the left are hidden until there is room again, as in 'mini.files'.
+---
+--- Moving focus to a window that is not a pane closes the explorer.
+---@tag HueyExplorer-navigation
+
+--- # Manipulation ~
+---
+--- Every pane is a buffer you can edit. Nothing happens until `=`, which lists
+--- every change of every pane and applies them after one confirm prompt, as in
+--- 'mini.files'. Edits stay with their pane when you move to another one,
+--- until the explorer closes, so you can delete a workspace in two projects,
+--- go back to the project pane and press `=` once for both.
+---
+--- Projects pane:
+--- - Delete a line: drop the project from the list. Its servers stop, taking
+---   their agents with them; nothing on disk is touched. Pinned projects and
+---   the current one stay.
+--- - Adding projects here is not supported: use `:ProjectAdd`.
+---
+--- Workspaces pane:
+--- - Add a line `name`: `jj workspace add` at
+---   `<workspace_dir>/<project>/<name>`, outside the repo, sharing the parent
+---   of the project's working copy.
+--- - Add a line `name/prompt`: the same, then start an agent with `prompt` in
+---   it. The workspace may already exist. Every later `/` is part of the
+---   prompt, so `feature//review` prompts `/review`.
+--- - Delete a line: stop the workspace's server, taking its agents with it,
+---   then `jj workspace forget` it and delete its folder. `default` and the
+---   current workspace are never removed.
+--- - Rename a line: delete the old workspace and create the new one.
+---
+--- Agents pane of one workspace:
+--- - Add a line: start `agent_cmd` (see |HueyProjects.config|) with the line as
+---   its prompt, in a new terminal of that workspace's server, starting the
+---   server if needed. What the server shows does not change. The agent is
+---   listed with its prompt until it reports a status.
+--- - Delete a line: delete the agent's terminal buffer, which stops it.
+---
+--- Agent panes that span servers (opened with `<Tab>`) can only stop agents.
+---@tag HueyExplorer-manipulation
+
+--- # Agents ~
+---
+--- An agent is a terminal buffer in a project server that has reported a
+--- status through |huey.term|, or that the explorer started and is still
+--- running. Each agent line shows, in columns that line up:
+---
+--- - Its icon and state, with why it is blocked or how far along it is, e.g.
+---   `blocked(permission)` or `working 40%`, coloured by state.
+--- - How long it has been in that state, and how long it has been running.
+--- - In panes that span workspaces, the workspace it runs in.
+--- - What its terminal title says it is working on, else its prompt, else its
+---   buffer name.
+--- - Dimmed: the message it is blocked on, and the prompt it started with
+---   once that differs from the line.
+---
+--- Every project and workspace line counts its agents by state after its
+--- name, most urgent first, e.g. `⏸1 ∿2` for one agent waiting on you and two
+--- working. An agent with no status yet counts as idle.
+---
+--- While the explorer is open it re-reads the agents every second and redraws
+--- the tallies and the agent pane, keeping the cursor on the same agent. A
+--- pane with unsynced edits, or one being typed in, is left alone until they
+--- are synced. Long lines are cut short with `…`.
+---@tag HueyExplorer-agents
+
+--- # Architecture ~
+---
+--- Every workspace of every project is its own headless nvim server (see
+--- |huey.projects|), listening on a socket in `server_dir`. Your terminal runs
+--- one more nvim, the UI, which shows one server at a time and moves between
+--- them with `:connect`. Nothing is shared in memory: agents live in the
+--- server they were started in, and other nvims learn about them only by
+--- asking it.
+--- >
+---  +------------------------------------+
+---  | terminal emulator                  |<-- OSC 7501: most urgent status
+---  |  +------------------------------+  |    of the server on screen
+---  |  | nvim UI (TUI)                |  |
+---  |  +---------------+--------------+  |
+---  +------------------|-----------------+
+---                     | :connect <sock>, one server at a time
+---                     v
+---  +------------------------------------+         +---------------------------+
+---  | server nvim/default  (on screen)   |   RPC   | server nvim/feature       |
+---  |   huey.explorer, statusline -------+-------->|   huey.term               |
+---  |                                    |<--------+     ^ OSC 7501            |
+---  |   huey.term                        |  reply  |   [agent terminal]        |
+---  |     ^ OSC 7501                     |         +---------------------------+
+---  |   [agent terminal]                 |
+---  +------------------+-----------------+         +---------------------------+
+---                     |      RPC, reply           | server api/default        |
+---                     +-------------------------->|   huey.term               |
+---                                                 |     ^ OSC 7501            |
+---                                                 |   [agent terminal]        |
+---                                                 +---------------------------+
+---
+---  RPC    msgpack-RPC `nvim_exec_lua` over <server_dir>/<project>/<ws>.sock:
+---         list agents, start or stop one, show its buffer, quit the server
+---  reply  each terminal's huey.term status, title and starting prompt
+---  store  every server reads and writes the same projects.json
+--- <
+--- What travels where:
+---
+--- 1. Agent to its server. An agent (e.g. Claude Code) in a terminal buffer
+---    sends its status as an OSC 7501 escape sequence. |huey.term| in that
+---    server answers its probe, keeps the latest status per buffer, shows it in
+---    the tabline and fires `User HueyTermStatus`. Nothing is sent anywhere
+---    else; the status stays in that server until someone asks.
+---
+--- 2. Server to your terminal. The server the UI is attached to forwards the
+---    most urgent status of all its terminals to the UI with
+---    |nvim_ui_send()|, so your terminal emulator can show it.
+---
+--- 3. HueyExplorer to every server. The explorer runs in the server the UI is
+---    attached to. To list agents it finds the running servers by probing the
+---    sockets in `server_dir`, and sends each one a msgpack-RPC
+---    `nvim_exec_lua` request over its socket. The chunk runs in that server
+---    and returns its terminal buffers with their |huey.term| status, terminal
+---    title and starting prompt. Requests go out at once without blocking and
+---    give up after 2 seconds, so a hung server cannot freeze the editor.
+---
+--- 4. Actions. `=` and `<CR>` send the same kind of request: start an agent
+---    (a new terminal running `agent_cmd`), delete its terminal, switch to
+---    its buffer before `:connect`, or quit a server. A server that is not
+---    running is started first with `nvim --listen <sock> --headless`.
+---
+--- 5. The project list. Projects live in the `store` file of
+---    |HueyProjects.config|. Every server re-reads it when it changes, so a
+---    project added in one shows up in all.
+---
+--- Because statuses travel only as OSC 7501, Windows is not supported: ConPTY,
+--- which nvim's terminal runs on there, drops the sequence.
+---@tag HueyExplorer-architecture
+
 local projects = require('huey.projects')
 local status = require('huey.status')
 
-local Explorer = {}
+local HueyExplorer = {}
 local H = {}
 
 H.ns = vim.api.nvim_create_namespace('HueyExplorer')
@@ -1194,7 +1374,7 @@ end
 
 --- Opens the project pane in the top left corner, with the cursor on the
 --- current project. Focuses it when it is already open.
-Explorer.open = function()
+HueyExplorer.open = function()
   if H.is_open(H.projects.win) then
     -- an open agent pane would keep it hidden
     H.close_agents()
@@ -1248,21 +1428,21 @@ end
 
 --- Opens the explorer on the agents of every project, with the project pane
 --- hidden behind them. Reopens it when it is already open.
-Explorer.open_agents = function()
+HueyExplorer.open_agents = function()
   H.close()
-  Explorer.open()
+  HueyExplorer.open()
   H.open_agents_pane()
 end
 
 --- Opens the explorer on the workspaces of the current project, with the
 --- cursor on the current workspace. Outside a project it only says so.
 --- Reopens it when it is already open.
-Explorer.open_workspaces = function()
+HueyExplorer.open_workspaces = function()
   if not projects.current_index() then
     return vim.notify('explorer: not in a project', vim.log.levels.WARN)
   end
   H.close()
-  Explorer.open()
+  HueyExplorer.open()
   H.open_workspaces()
   local ws = H.workspaces
   if not H.is_open(ws.win) then return end
@@ -1272,7 +1452,7 @@ Explorer.open_workspaces = function()
   end
 end
 
---- Agent count shown by `Explorer.statusline()`, and the timer that re-reads
+--- Agent count shown by `HueyExplorer.statusline()`, and the timer that re-reads
 --- it. The explorer also updates the count while it is open.
 H.status_count = 0
 H.status_timer = nil
@@ -1299,7 +1479,7 @@ end
 --- server, e.g. '󰚩 3'. Empty when there are none. The count is read in the
 --- background every few seconds, so this is cheap to call on every redraw.
 --- @return string
-Explorer.statusline = function()
+HueyExplorer.statusline = function()
   if not H.status_timer then
     H.status_timer = assert(vim.uv.new_timer())
     H.status_timer:start(0, status_refresh_ms, vim.schedule_wrap(H.status_fetch))
@@ -1308,6 +1488,16 @@ Explorer.statusline = function()
   return '󰚩 ' .. H.status_count
 end
 
-Explorer.H = H
+--- Module setup
+---
+--- Only creates the global table `HueyExplorer`; the explorer works without
+--- it. See |huey.explorer| for what to set up first.
+---
+---@usage >lua
+---   require('huey.explorer').setup()
+--- <
+HueyExplorer.setup = function() _G.HueyExplorer = HueyExplorer end
 
-return Explorer
+HueyExplorer.H = H
+
+return HueyExplorer
