@@ -47,8 +47,9 @@ end
 
 --- Sets up 'huey.projects' over real project folders and 'huey.agents' with
 --- an agent that prints its prompt and stays running. `_G.projects` and
---- `_G.ha` are the modules. `projects.connect` is stubbed to record each
---- target as a label in `_G.connected`; the real one is `_G.real_connect`.
+--- `_G.ha` are the modules. `huey.rpc`'s `connect` is stubbed to record each
+--- address it moves the UI to in `_G.connected`; the real one is
+--- `_G.real_connect`. `_G.addr(label)` is the address of a project server.
 --- @return string root
 local setup_live = function()
   local root = vim.fn.tempname()
@@ -64,9 +65,14 @@ local setup_live = function()
     local o = ...
     _G.projects = require('huey.projects')
     _G.projects.setup({ store = o.root .. '/projects.json', server_dir = o.root .. '/servers' })
-    _G.connected, _G.real_connect = {}, _G.projects.connect
-    _G.projects.connect = function(name, ws)
-      table.insert(_G.connected, _G.projects.label(name, ws))
+    local rpc = require('huey.rpc')
+    _G.connected, _G.real_connect = {}, rpc.connect
+    rpc.connect = function(addr)
+      if not rpc.is_self(addr) then table.insert(_G.connected, addr) end
+    end
+    _G.addr = function(label)
+      local name, ws = label:match('^([^/]+)/(.+)$')
+      return _G.projects.H.sock_for(name or label, ws)
     end
     _G.ha = require('huey.agents')
     _G.ha.setup({ agent_cmd = { 'sh', '-c', 'echo "$0"; sleep 30' } })
@@ -130,21 +136,38 @@ local add_term = function(chan, icon, title, agent)
   return child.lua(add_term_code, { icon, title, agent })
 end
 
---- Agents `M.list()` lists in the server labelled `label`.
+--- Agents `M.list()` lists in the server labelled `label`, without `server`.
 local agents_of = function(label)
-  local name, ws = label:match('^[^/]+'), label:match('/(.+)$') or 'default'
   return child.lua(
     [[
-    local name, ws = ...
-    return vim.tbl_filter(function(g) return g.workspace == ws end, _G.ha.list(name))
+    local label = ...
+    local out = {}
+    for _, g in ipairs(_G.ha.list()) do
+      if g.server.label == label then
+        g.server = nil
+        out[#out + 1] = g
+      end
+    end
+    return out
   ]],
-    { name, ws }
+    { label }
   )
+end
+
+--- Starts an agent with `prompt` in the server labelled `label`.
+local add = function(label, prompt)
+  return child.lua('local label, prompt = ...; return _G.ha.add(_G.addr(label), prompt)', { label, prompt })
+end
+
+--- The agent with terminal `bufnr` among those `M.list()` lists, as a Lua
+--- expression to pass to `M.open()` or `M.remove()`.
+local agent_expr = function(bufnr)
+  return ('vim.iter(_G.ha.list()):find(function(g) return g.bufnr == %d end)'):format(bufnr)
 end
 
 --- `{ project, terminal name }` of every agent `M.list()` lists.
 local listed = function()
-  return child.lua_get('vim.tbl_map(function(g) return { g.project, g.text } end, _G.ha.list())')
+  return child.lua_get('vim.tbl_map(function(g) return { g.server.project, g.text } end, _G.ha.list())')
 end
 
 T['M.list()'] = new_set()
@@ -196,7 +219,7 @@ T['M.list()']['passes them to on_done without waiting'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
   local term = add_term(beta, '∿')
-  child.lua('_G.got = nil; _G.ha.list(nil, function(a) _G.got = a end)')
+  child.lua('_G.got = nil; _G.ha.list(function(a) _G.got = a end)')
   eq(child.wait_for('_G.got ~= nil'), true)
   eq(child.lua_get('vim.tbl_map(function(g) return g.bufnr end, _G.got)'), { term.bufnr })
 end
@@ -208,9 +231,9 @@ T['M.open()']['shows a remote terminal in its server, then connects'] = function
   local beta = start_server(root, 'beta')
   local first = add_term(beta, '∿')
   add_term(beta, '⏸') -- now current in beta
-  child.lua('_G.ha.open(...)', { 'beta', 'default', first.bufnr })
+  child.lua('_G.ha.open(' .. agent_expr(first.bufnr) .. ')')
   eq(vim.rpcrequest(beta, 'nvim_get_current_buf'), first.bufnr)
-  eq(connected(), { 'beta' })
+  eq(connected(), { sock_of(root, 'beta') })
 end
 
 T['M.open()']['shows a local terminal without connecting'] = function()
@@ -220,7 +243,7 @@ T['M.open()']['shows a local terminal without connecting'] = function()
   child.cmd('enew')
   -- the real `connect`, with `vim.cmd('...')` recorded; `vim.cmd.buffer` still works
   child.lua([[
-    _G.projects.connect = _G.real_connect
+    require('huey.rpc').connect = _G.real_connect
     _G.cmds = {}
     local cmd = vim.cmd
     vim.cmd = setmetatable({}, {
@@ -228,7 +251,7 @@ T['M.open()']['shows a local terminal without connecting'] = function()
       __index = cmd,
     })
   ]])
-  child.lua('_G.ha.open(...)', { 'alpha', 'default', here.bufnr })
+  child.lua('_G.ha.open(' .. agent_expr(here.bufnr) .. ')')
   eq(child.api.nvim_get_current_buf(), here.bufnr)
   eq(child.lua_get('_G.cmds'), {})
 end
@@ -239,7 +262,7 @@ T['M.add()']['starts a terminal in a workspace server, leaving its UI be'] = fun
   local root = setup_live()
   local feature = start_server(root, 'beta/feature')
   local before = vim.rpcrequest(feature, 'nvim_get_current_buf')
-  local buf = child.lua_get([[_G.ha.add('beta', 'feature', 'fix the bug')]])
+  local buf = add('beta/feature', 'fix the bug')
   eq(vim.rpcrequest(feature, 'nvim_get_current_buf'), before)
   eq(
     vim.rpcrequest(feature, 'nvim_exec_lua', 'return vim.bo[...].buftype', { buf }),
@@ -247,8 +270,6 @@ T['M.add()']['starts a terminal in a workspace server, leaving its UI be'] = fun
   )
   eq(agents_of('beta/feature'), {
     {
-      project = 'beta',
-      workspace = 'feature',
       bufnr = buf,
       icon = '·',
       text = 'fix the bug',
@@ -267,7 +288,7 @@ T['M.add()']['starts a terminal in its own server in process'] = function()
   local root = setup_live()
   child_listen_as(root, 'alpha')
   local before = child.api.nvim_get_current_buf()
-  local buf = child.lua_get([[_G.ha.add('alpha', 'default', 'hi')]])
+  local buf = add('alpha', 'hi')
   eq(child.api.nvim_get_current_buf(), before)
   eq(child.lua_get('vim.b[...].huey_prompt', { buf }), 'hi')
   eq(#agents_of('alpha'), 1)
@@ -281,7 +302,7 @@ end
 T['M.add()']['shows the title over the prompt once the agent sets one'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local buf = child.lua_get([[_G.ha.add('beta', 'default', 'fix it')]])
+  local buf = add('beta', 'fix it')
   vim.rpcrequest(beta, 'nvim_exec_lua', 'vim.b[...].term_title = "✳ Fixing it"', { buf })
   eq(agents_of('beta')[1].text, 'Fixing it')
   eq(agents_of('beta')[1].prompt, 'fix it')
@@ -316,9 +337,9 @@ end
 T['M.add()']['drops an agent whose process exited'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local buf = child.lua_get([[_G.ha.add('beta', 'default', 'fix it')]])
+  local buf = add('beta', 'fix it')
   vim.rpcrequest(beta, 'nvim_exec_lua', 'vim.fn.jobstop(vim.bo[...].channel)', { buf })
-  eq(child.wait_for([[#_G.ha.list('beta') == 0]]), true)
+  eq(child.wait_for('#_G.ha.list() == 0'), true)
 end
 
 T['M.add()']['takes a function from the prompt to the command'] = function()
@@ -329,7 +350,7 @@ T['M.add()']['takes a function from the prompt to the command'] = function()
       agent_cmd = function(p) return { 'sh', '-c', 'echo "flag:$1"; sleep 30', 'sh', p } end,
     })
   ]])
-  local buf = child.lua_get([[_G.ha.add('beta', 'default', 'fix it')]])
+  local buf = add('beta', 'fix it')
   eq(
     vim.wait(5000, function()
       return vim.rpcrequest(beta, 'nvim_buf_get_lines', buf, 0, 1, false)[1] == 'flag:fix it'
@@ -346,7 +367,7 @@ T['M.add()']['refuses a function that returns no command'] = function()
     _G.notes = {}
     vim.notify = function(m) table.insert(_G.notes, m) end
   ]])
-  eq(child.lua_get([[_G.ha.add('beta', 'default', 'hi')]]), vim.NIL)
+  eq(add('beta', 'hi'), vim.NIL)
   eq(child.lua_get('_G.notes'), { 'agents: agent_cmd returned no command' })
 end
 
@@ -367,7 +388,7 @@ end
 T['M.add()']['ignores a terminal title that is only the program name'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local buf = child.lua_get([[_G.ha.add('beta', 'default', 'fix it')]])
+  local buf = add('beta', 'fix it')
   vim.rpcrequest(beta, 'nvim_exec_lua', 'vim.b[...].term_title = "sh"', { buf })
   eq(agents_of('beta')[1].text, 'fix it')
 end
@@ -377,8 +398,8 @@ T['M.remove()'] = new_set()
 T['M.remove()']['deletes the terminal of an agent in its server'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local buf = child.lua_get([[_G.ha.add('beta', 'default', 'fix it')]])
-  eq(child.lua_get([[_G.ha.remove('beta', 'default', ...)]], { buf }), true)
+  local buf = add('beta', 'fix it')
+  eq(child.lua_get('_G.ha.remove(' .. agent_expr(buf) .. ')'), true)
   eq(vim.rpcrequest(beta, 'nvim_buf_is_valid', buf), false)
   eq(agents_of('beta'), {})
 end
@@ -386,45 +407,94 @@ end
 T['M.remove()']['deletes a terminal in its own server in process'] = function()
   local root = setup_live()
   child_listen_as(root, 'alpha')
-  local buf = child.lua_get([[_G.ha.add('alpha', 'default', 'hi')]])
-  eq(child.lua_get([[_G.ha.remove('alpha', 'default', ...)]], { buf }), true)
+  local buf = add('alpha', 'hi')
+  eq(child.lua_get('_G.ha.remove(' .. agent_expr(buf) .. ')'), true)
   eq(child.api.nvim_buf_is_valid(buf), false)
 end
 
 T['M.remove()']['deletes a terminal shown behind a focused float'] = function()
   local root = setup_live()
   child_listen_as(root, 'alpha')
-  local buf = child.lua_get([[_G.ha.add('alpha', 'default', 'hi')]])
+  local buf = add('alpha', 'hi')
   -- the terminal fills the only regular window, with the explorer over it
   child.api.nvim_set_current_buf(buf)
   child.cmd('only')
   local float = child.lua_get([[vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true,
     { relative = 'editor', row = 1, col = 1, width = 10, height = 2 })]])
-  eq(child.lua_get([[_G.ha.remove('alpha', 'default', ...)]], { buf }), true)
+  eq(child.lua_get('_G.ha.remove(' .. agent_expr(buf) .. ')'), true)
   eq(child.api.nvim_buf_is_valid(buf), false)
   eq(child.api.nvim_get_current_win(), float)
 end
 
-T['M.list()']['lists agents of every running server, or of one project'] = function()
+T['M.list()']['lists agents of every running project server'] = function()
   local root = setup_live()
   child_listen_as(root, 'alpha')
   start_server(root, 'beta')
   start_server(root, 'beta/feature')
   start_server(root, 'delta')
-  local a = child.lua_get([[_G.ha.add('alpha', 'default', 'one')]])
-  local f = child.lua_get([[_G.ha.add('beta', 'feature', 'two')]])
-  local d = child.lua_get([[_G.ha.add('delta', 'default', 'three')]])
+  local a = add('alpha', 'one')
+  local f = add('beta/feature', 'two')
+  local d = add('delta', 'three')
   local where = function(list)
-    return vim.tbl_map(function(g) return { g.project, g.workspace, g.bufnr, g.text } end, list)
+    return vim.tbl_map(function(g) return { g.server.project, g.server.workspace, g.bufnr, g.text } end, list)
   end
   eq(where(child.lua_get('_G.ha.list()')), {
     { 'alpha', 'default', a, 'one' },
     { 'beta', 'feature', f, 'two' },
     { 'delta', 'default', d, 'three' },
   })
-  eq(where(child.lua_get([[_G.ha.list('beta')]])), {
-    { 'beta', 'feature', f, 'two' },
+  eq(child.lua_get('_G.ha.list()[2].server'), {
+    project = 'beta',
+    workspace = 'feature',
+    addr = sock_of(root, 'beta/feature'),
+    label = 'beta/feature',
   })
+end
+
+T['M.list()']['lists the servers that `servers` gives'] = function()
+  local root = setup_live()
+  local beta = start_server(root, 'beta')
+  start_server(root, 'delta')
+  local term = add_term(beta, '∿')
+  child.lua(
+    'local addr = ...; _G.ha.setup({ servers = function() return { { addr = addr, mine = true } } end })',
+    { sock_of(root, 'beta') }
+  )
+  eq(child.lua_get('_G.ha.list()[1].server'), { addr = sock_of(root, 'beta'), mine = true })
+  eq(child.lua_get('#_G.ha.list()'), 1)
+  eq(child.lua_get('_G.ha.list()[1].bufnr'), term.bufnr)
+end
+
+T['without huey.projects'] = new_set()
+
+--- Sets up only 'huey.agents', with the agent of `setup_live()`.
+local setup_alone = function()
+  child.lua([[
+    _G.ha = require('huey.agents')
+    _G.ha.setup({ agent_cmd = { 'sh', '-c', 'echo "$0"; sleep 30' } })
+  ]])
+end
+
+T['without huey.projects']['starts, lists and stops agents in this nvim'] = function()
+  setup_alone()
+  local before = child.api.nvim_get_current_buf()
+  local buf = child.lua_get([[_G.ha.add(nil, 'hi')]])
+  eq(child.api.nvim_get_current_buf(), before)
+  local list = child.lua_get('_G.ha.list()')
+  eq(#list, 1)
+  eq({ list[1].bufnr, list[1].text }, { buf, 'hi' })
+  local label = child.fn.fnamemodify(child.fn.getcwd(), ':~')
+  eq(list[1].server, { addr = child.v.servername, label = label })
+  eq(child.lua_get('_G.ha.remove(_G.ha.list()[1])'), true)
+  eq(child.api.nvim_buf_is_valid(buf), false)
+  eq(child.lua_get('package.loaded["huey.projects"] == nil'), true)
+end
+
+T['without huey.projects']['opens an agent without connecting'] = function()
+  setup_alone()
+  local buf = child.lua_get([[_G.ha.add(nil, 'hi')]])
+  child.lua('_G.ha.open(_G.ha.list()[1])')
+  eq(child.api.nvim_get_current_buf(), buf)
 end
 
 T['setup()'] = new_set()

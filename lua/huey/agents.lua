@@ -1,4 +1,4 @@
---- *huey.agents* Start, list and stop agents in any workspace
+--- *huey.agents* Start, list and stop agents in any nvim server
 ---
 --- MIT License Copyright (c) 2026 Paul Fesenmeier
 ---
@@ -6,13 +6,13 @@
 ---
 --- Features:
 ---
---- - Starts an agent in a new terminal of any workspace's server, starting the
----   server if needed, without changing what that server shows. The agent is
----   whatever `agent_cmd` runs.
+--- - Starts an agent in a new terminal of this nvim or of any other nvim
+---   server, without changing what that server shows. The agent is whatever
+---   `agent_cmd` runs.
 ---
---- - Lists the agents in every running server with the state each reports
----   through OSC 7501 (see |HueyTerm-protocol|). Every server is asked at once,
----   and, for polling, without blocking.
+--- - Lists the agents in every server it knows of, with the state each
+---   reports through OSC 7501 (see |HueyTerm-protocol|). Every server is asked
+---   at once, and, for polling, without blocking.
 ---
 --- - Shows an agent's terminal and moves the UI to its server. Stops an agent
 ---   by deleting its terminal.
@@ -21,17 +21,23 @@
 ---
 --- # Concepts ~
 ---
---- - Agent: a terminal buffer in a project server that reports a status
----   through |huey.term|, or reported one before, or that |HueyAgents.add()|
----   started and is still running. Runs of the nvim-run skill report a status
----   too, but are no agents.
+--- - Server: an nvim listening at an address (see |--listen|), given as a
+---   table `{ addr = ..., label = ... }`. `servers` of |HueyAgents.config|
+---   says which ones to look in: those of |huey.projects| when it is set up,
+---   else this nvim alone.
+--- - Agent: a terminal buffer in a server that reports a status through
+---   |huey.term|, or reported one before, or that |HueyAgents.add()| started
+---   and is still running. Runs of the nvim-run skill report a status too, but
+---   are no agents.
 --- - One kind of agent at a time: every agent is started with `agent_cmd`. Any
 ---   program works, and one that reports through OSC 7501 shows a state.
 ---
 --- # Dependencies ~
 ---
---- - |huey.projects|, for the servers agents run in. Set it up first with
----   |HueyProjects.setup()|.
+--- None. It uses, when they are set up:
+--- - |huey.projects|, for a server per workspace: its running servers are the
+---   ones listed. Starting a workspace's server is up to it, see
+---   |HueyProjects.ensure()|.
 --- - |huey.term| in each server, for agent states. Without it only the agents
 ---   |HueyAgents.add()| started are listed, with no state.
 ---
@@ -51,7 +57,7 @@
 --- - Not supported on Windows, where agent statuses can't reach nvim.
 ---@tag HueyAgents
 
-local projects = require('huey.projects')
+local rpc = require('huey.rpc')
 
 local HueyAgents = {}
 local H = {}
@@ -91,17 +97,37 @@ end
 --- <
 --- It is read in the nvim that starts the agent, so the UI's config is the one
 --- that counts.
+---
+--- `servers` - the servers |HueyAgents.list()| looks in: a function that
+--- returns a list of `{ addr = string, label = string? }`. Any other fields
+--- stay on the table, which each agent carries as its `server`. Nil, the
+--- default, means |HueyProjects.servers()| when |huey.projects| is set up,
+--- else only this nvim, labelled with its working directory. Example, every
+--- nvim listening in one folder: >lua
+---   require('huey.agents').setup({
+---     servers = function()
+---       return vim.tbl_map(function(addr) return { addr = addr } end,
+---         vim.fn.glob('/tmp/nvim-agents/*.sock', true, true))
+---     end,
+---   })
+--- <
 HueyAgents.config = {
   -- The agent: a command the prompt is appended to, or a function from the
   -- prompt to a command
   agent_cmd = { 'claude' },
+  -- Function returning the servers to list agents in; nil for those of
+  -- huey.projects when it is set up, else this nvim
+  servers = nil,
 }
 --minidoc_afterlines_end
 
+---@class huey.Server
+---@field addr string address it listens at
+---@field label string? how it is named in lists and messages
+
 ---@class huey.Agent
----@field project string
----@field workspace string
----@field bufnr integer terminal buffer in that workspace's server
+---@field server huey.Server the server its terminal is in, as `servers` gave it
+---@field bufnr integer terminal buffer in that server
 ---@field icon string
 ---@field text string what it says it is working on, else its prompt
 ---@field prompt string? what |HueyAgents.add()| started it with
@@ -114,22 +140,32 @@ HueyAgents.config = {
 ---@field started integer? epoch seconds of its first status
 ---@field changed integer? epoch seconds its state last changed
 
---- Agents in every running server of project `project`, or of every project
---- when `project` is nil, in |HueyProjects.servers()| order. Every server is
---- asked at once, and one that does not answer within 2 seconds is left out.
+--- The servers agents are looked for in: see `servers` of
+--- |HueyAgents.config|.
+---@return huey.Server[]
+HueyAgents.servers = function()
+  local spec = HueyAgents.config.servers
+  if spec then return spec() end
+  local projects = rawget(_G, 'HueyProjects')
+  if projects then return projects.servers() end
+  return { { addr = vim.v.servername, label = vim.fn.fnamemodify(vim.fn.getcwd(), ':~') } }
+end
+
+--- Agents in every server of |HueyAgents.servers()|, in that order. Every
+--- server is asked at once, and one that does not answer within 2 seconds is
+--- left out.
 ---
 --- With `on_done`, returns at once and passes the agents to it later, for
 --- polling in the background. Without, waits and returns them.
----@param project string?
 ---@param on_done fun(agents: huey.Agent[])?
 ---@return huey.Agent[]?
-HueyAgents.list = function(project, on_done)
-  local servers = vim.tbl_filter(function(s) return not project or s.project == project end, projects.servers())
+HueyAgents.list = function(on_done)
+  local servers = HueyAgents.servers()
   local results, pending, out = {}, #servers, nil
   local finish = function()
     out = {}
     for i, s in ipairs(servers) do
-      H.add_rows(out, s.project, s.workspace, results[i] or {})
+      H.add_rows(out, s, results[i] or {})
     end
     if on_done then on_done(out) end
   end
@@ -140,7 +176,7 @@ HueyAgents.list = function(project, on_done)
     return out
   end
   for i, s in ipairs(servers) do
-    projects.run(s.project, s.workspace, H.code_list, {}, function(res)
+    rpc.run(s.addr, H.code_list, {}, function(res)
       results[i] = res
       pending = pending - 1
       if pending == 0 then finish() end
@@ -148,46 +184,44 @@ HueyAgents.list = function(project, on_done)
   end
   if on_done then return end
   -- every server answers or gives up within 2 seconds
-  vim.wait(3000, function() return out ~= nil end, 10)
+  vim.wait(rpc.timeout_ms + 1000, function() return out ~= nil end, 10)
   return out or {}
 end
 
 --- Starts the agent (`agent_cmd` of |HueyAgents.config| with `prompt`) in a
---- new terminal of the server of workspace `ws` of project `project`,
---- starting the server if needed. The server's windows stay as they are.
----@param project string
----@param ws string
+--- new terminal of the server at `addr`, or of this nvim when `addr` is nil.
+--- The server's windows stay as they are. It does not start a server: with
+--- |huey.projects|, get a workspace's with |HueyProjects.ensure()|.
+---@param addr string?
 ---@param prompt string
 ---@return integer? bufnr of the terminal in that server
-HueyAgents.add = function(project, ws, prompt)
+---@usage >lua
+---   HueyAgents.add(nil, 'fix the failing test')
+---   HueyAgents.add(HueyProjects.ensure('app', 'login'), 'fix the login bug')
+--- <
+HueyAgents.add = function(addr, prompt)
   local cmd, err = H.agent_cmd(prompt)
   if not cmd then return H.notify(err, 'ERROR') end
-  if not projects.ensure(project, ws) then return end
-  local buf = projects.run(project, ws, H.code_start, { cmd, prompt })
-  if not buf then H.notify(('failed to start an agent in %s'):format(projects.label(project, ws)), 'ERROR') end
+  local buf = rpc.run(addr, H.code_start, { cmd, prompt })
+  if not buf then H.notify(('failed to start an agent in %s'):format(addr or 'this nvim'), 'ERROR') end
   return buf
 end
 
---- Deletes terminal `bufnr` in the server of workspace `ws` of project
---- `project`, which stops the agent in it.
----@param project string
----@param ws string
----@param bufnr integer
+--- Deletes the terminal of `agent`, from |HueyAgents.list()|, which stops it.
+---@param agent huey.Agent
 ---@return boolean? true when the terminal is gone
-HueyAgents.remove = function(project, ws, bufnr)
-  local ok = projects.run(project, ws, H.code_remove, { bufnr })
-  if not ok then H.notify(('failed to stop an agent in %s'):format(projects.label(project, ws)), 'ERROR') end
+HueyAgents.remove = function(agent)
+  local ok = rpc.run(agent.server.addr, H.code_remove, { agent.bufnr })
+  if not ok then H.notify(('failed to stop an agent in %s'):format(H.label(agent.server)), 'ERROR') end
   return ok
 end
 
---- Shows terminal `bufnr` in the server of workspace `ws` of project
---- `project`, then moves the UI there when it is another server.
----@param project string
----@param ws string
----@param bufnr integer
-HueyAgents.open = function(project, ws, bufnr)
-  projects.run(project, ws, 'vim.cmd.buffer(...)', { bufnr })
-  projects.connect(project, ws)
+--- Shows the terminal of `agent`, from |HueyAgents.list()|, in its server,
+--- then moves the UI there with |:connect| when it is another server.
+---@param agent huey.Agent
+HueyAgents.open = function(agent)
+  rpc.run(agent.server.addr, 'vim.cmd.buffer(...)', { agent.bufnr })
+  rpc.connect(agent.server.addr)
 end
 
 -- Helper data ================================================================
@@ -285,13 +319,12 @@ H.summary = function(b)
   return title
 end
 
--- Appends the agents `H.code_list` found in a server to `out`
-H.add_rows = function(out, project, ws, agents)
+-- Appends the agents `H.code_list` found in `server` to `out`
+H.add_rows = function(out, server, agents)
   for _, b in ipairs(agents) do
     local status = b.status or {}
     out[#out + 1] = {
-      project = project,
-      workspace = ws,
+      server = server,
       bufnr = b.bufnr,
       icon = b.icon,
       text = H.summary(b) or b.prompt or vim.fn.fnamemodify(b.name, ':~'),
@@ -307,6 +340,8 @@ H.add_rows = function(out, project, ws, agents)
   end
   return out
 end
+
+H.label = function(server) return server.label or server.addr end
 
 H.notify = function(msg, level) vim.notify('agents: ' .. msg, vim.log.levels[level or 'INFO']) end
 
