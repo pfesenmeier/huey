@@ -468,6 +468,34 @@ local setup_jj = function()
   return root, repo
 end
 
+--- Like `setup_jj()`, with `alpha` at a git repo that has worktrees `one`
+--- and `two` under the workspace dir.
+--- @return string root, string repo
+local setup_git = function()
+  helpers.skip_if_no_git()
+  local root = setup_ws({})
+  local repo = helpers.new_git_repo({ ['a.txt'] = { 'a' } })
+  table.insert(temp_roots, repo)
+  local o = setup_opts(root)
+  o.workspace_dir = root .. '/workspaces'
+  local spec = vim.json.decode(vim.fn.readfile(o.store)[1])
+  spec[1].path = repo
+  vim.fn.writefile({ vim.json.encode(spec) }, o.store)
+  vim.fn.mkdir(o.workspace_dir .. '/alpha', 'p')
+  for _, ws in ipairs({ 'one', 'two' }) do
+    helpers.git(repo, 'worktree', 'add', '--quiet', '-b', ws, o.workspace_dir .. '/alpha/' .. ws)
+  end
+  child.lua(
+    [[
+    _G.projects.setup(...)
+    _G.notes = {}
+    vim.notify = function(msg) table.insert(_G.notes, msg) end
+  ]],
+    { o }
+  )
+  return root, repo
+end
+
 T['M.current_workspace()'] = new_set()
 
 T['M.current_workspace()']['is default in the project folder'] = function()
@@ -490,14 +518,14 @@ T['M.current_workspace()']['is the one this server serves, whatever cwd'] = func
   eq(child.lua_get('_G.projects.current_label()'), 'alpha/two')
 end
 
-T['M.current_workspace()']['is nil for the server of a project that is not a jj repo'] = function()
+T['M.current_workspace()']['is nil for the server of a project in no repo'] = function()
   local root = setup_jj()
   child_listen_as(root, 'beta')
   eq(child.lua_get('_G.projects.current_workspace()'), vim.NIL)
   eq(child.lua_get('_G.projects.current_label()'), 'beta')
 end
 
-T['M.current_workspace()']['is nil in a project that is not a jj repo'] = function()
+T['M.current_workspace()']['is nil in a project in no repo'] = function()
   local root = setup_jj()
   child.fn.chdir(root .. '/beta')
   eq(child.lua_get('_G.projects.current_workspace()'), vim.NIL)
@@ -1014,6 +1042,102 @@ T['M.all_agents()']['lists agents of every running server, or of one project'] =
   eq(where(child.lua_get([[_G.projects.all_agents('beta')]])), {
     { 'beta', 'feature', f, 'two' },
   })
+end
+
+T['git'] = new_set()
+
+--- Worktree folder names git knows about in `repo`, the main one as
+--- `default`, sorted.
+local git_worktrees = function(repo)
+  local names = {}
+  for line in vim.gsplit(helpers.git(repo, 'worktree', 'list', '--porcelain'), '\n') do
+    local path = line:match('^worktree (.*)$')
+    if path then names[#names + 1] = #names == 0 and 'default' or vim.fs.basename(path) end
+  end
+  table.sort(names)
+  return names
+end
+
+T['git']['vcs() is git for a git repo, nil for a plain folder'] = function()
+  setup_git()
+  eq(child.lua_get([[_G.projects.vcs('alpha')]]), 'git')
+  eq(child.lua_get([[_G.projects.vcs('beta')]]), vim.NIL)
+end
+
+T['git']['workspaces() lists the worktrees, default first'] = function()
+  local root, repo = setup_git()
+  -- git reports resolved paths, and the temp dir may sit under a symlink
+  root = vim.uv.fs_realpath(root)
+  eq(child.lua_get([[_G.projects.workspaces('alpha')]]), {
+    { name = 'default', path = repo },
+    { name = 'one', path = root .. '/workspaces/alpha/one' },
+    { name = 'two', path = root .. '/workspaces/alpha/two' },
+  })
+end
+
+T['git']['vcs = {} gives no workspaces'] = function()
+  setup_git()
+  child.lua([[_G.projects.setup(vim.tbl_extend('force', HueyProjects.config, { vcs = {} }))]])
+  eq(child.lua_get([[_G.projects.vcs('alpha')]]), vim.NIL)
+  eq(child.lua_get([[_G.projects.workspaces('alpha')]]), vim.NIL)
+end
+
+T['git']['add_workspace() makes a worktree on a new branch'] = function()
+  local root, repo = setup_git()
+  local path = root .. '/workspaces/alpha/fix the bug'
+  eq(child.lua_get([[_G.projects.add_workspace('alpha', 'fix the bug')]]), path)
+  eq(git_worktrees(repo), { 'default', 'fix the bug', 'one', 'two' })
+  eq(vim.trim(helpers.git(path, 'branch', '--show-current')), 'fix-the-bug')
+  eq(vim.fn.filereadable(path .. '/a.txt'), 1)
+end
+
+T['git']['add_workspace() checks out a branch that exists'] = function()
+  local root, repo = setup_git()
+  helpers.git(repo, 'branch', 'feature')
+  local path = root .. '/workspaces/alpha/feature'
+  eq(child.lua_get([[_G.projects.add_workspace('alpha', 'feature')]]), path)
+  eq(vim.trim(helpers.git(path, 'branch', '--show-current')), 'feature')
+end
+
+T['git']['remove_workspace() removes the worktree and keeps the branch'] = function()
+  local root, repo = setup_git()
+  eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), true)
+  eq(git_worktrees(repo), { 'default', 'two' })
+  eq(vim.fn.isdirectory(root .. '/workspaces/alpha/one'), 0)
+  eq(vim.trim(helpers.git(repo, 'branch', '--list', 'one')), 'one')
+end
+
+T['git']['remove_workspace() refuses a worktree with changes'] = function()
+  local root, repo = setup_git()
+  vim.fn.writefile({ 'new' }, root .. '/workspaces/alpha/one/b.txt')
+  eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), vim.NIL)
+  eq(git_worktrees(repo), { 'default', 'one', 'two' })
+  eq(child.lua_get('_G.notes'), { "projects: can't remove alpha/one: it has uncommitted changes" })
+end
+
+T['git']['remove_workspace() prunes a worktree whose folder is gone'] = function()
+  local root, repo = setup_git()
+  vim.fn.delete(root .. '/workspaces/alpha/one', 'rf')
+  eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), true)
+  eq(git_worktrees(repo), { 'default', 'two' })
+  eq(child.lua_get('_G.notes'), {})
+end
+
+T['git']['current_workspace() works in a git repo'] = function()
+  local root, repo = setup_git()
+  child.fn.chdir(repo)
+  eq(child.lua_get('_G.projects.current_workspace()'), 'default')
+  child.fn.chdir(root .. '/workspaces/alpha/two')
+  eq(child.lua_get('_G.projects.current_workspace()'), 'two')
+end
+
+T['git']['a colocated jj repo uses jj, unless vcs puts git first'] = function()
+  helpers.skip_if_no_jj()
+  local root, repo = setup_git()
+  helpers.jj(repo, 'git', 'init', '--colocate')
+  eq(child.lua_get([[_G.projects.vcs('alpha')]]), 'jj')
+  child.lua([[_G.projects.setup(vim.tbl_extend('force', HueyProjects.config, { vcs = { 'git', 'jj' } }))]])
+  eq(child.lua_get([[_G.projects.vcs('alpha')]]), 'git')
 end
 
 return T

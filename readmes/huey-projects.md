@@ -1,6 +1,6 @@
 # huey.projects
 
-### One nvim server per jj workspace
+### One nvim server per workspace
 
 See more details in [Features](#features) and [Documentation](../doc/huey-projects.txt).
 
@@ -15,13 +15,14 @@ page for installation, dependencies and common design principles.
 
 - A list of projects: folders you work in, each with a name. Pinned in the
   config, or added with `:ProjectAdd` to a JSON file every nvim shares.
-- One headless nvim server per jj workspace of each project, started on
-  demand and listening on `<server_dir>/<project>/<workspace>.sock`. The
-  project's own folder is its `default` workspace, so a folder that is not a
-  jj repo has just that one.
+- One headless nvim server per workspace of each project, started on
+  demand and listening on `<server_dir>/<project>/<workspace>.sock`.
+  Workspaces are jj workspaces in a jj repo and git worktrees in any other
+  git repo. The project's own folder is its `default` workspace, so a folder
+  in no repo has just that one.
 - Moves your UI between servers with the built-in `:connect` rather than
   `:cd`, so every workspace keeps its own buffers, windows and terminals.
-- Creates and removes jj workspaces outside the repo, in
+- Creates and removes workspaces outside the repo, in
   `<workspace_dir>/<project>/<workspace>`.
 - Starts, lists, opens and stops agents (terminals running `agent_cmd`) in
   any server over RPC. [huey.explorer](huey-explorer.md) is built on this.
@@ -42,11 +43,25 @@ page for installation, dependencies and common design principles.
 A label is the project name for its `default` workspace, and
 `<project>/<workspace>` otherwise (`nvim/feature`).
 
+## Workspaces: jj or git
+
+A project's workspaces come from the first of `vcs` that finds a repo in its
+folder: jj workspaces, then git worktrees. A colocated jj repo, which is also
+a git repo, uses jj; set `vcs = { 'git' }` to use worktrees there instead.
+
+| | jj | git |
+| --- | --- | --- |
+| `default` | the project folder | the main worktree |
+| Name | the workspace name | the worktree folder's name |
+| Create `name` | `jj workspace add`, on the parent of the project's working copy | `git worktree add` on branch `name` (spaces become `-`), from `HEAD` unless the branch exists |
+| Remove | `jj workspace forget`; the commit stays | `git worktree remove`; the branch stays, and a worktree with uncommitted changes is refused |
+| `J` in the explorer | `jjui` | `lazygit` |
+
 ## Installation
 
 Part of [huey](https://github.com/pfesenmeier/huey); install that.
 
-Optional: `jj` for workspaces, `fd` to list folders when adding a project,
+Optional: `jj` or `git` for workspaces, `fd` to list folders when adding a project,
 mini.pick for richer pickers, and `huey.term` in every server for agent
 states.
 
@@ -81,7 +96,13 @@ vim.keymap.set('n', '<Leader>wq', p.quit, { desc = 'Quit server' })
   -- Where servers listen ($TMPDIR/nvim-projects-<user> without $XDG_RUNTIME_DIR)
   server_dir = vim.fn.stdpath('run') .. '/projects',
 
-  -- Where new jj workspaces go
+  -- Version control systems for workspaces, in order of preference
+  vcs = { 'jj', 'git' },
+
+  -- What the explorer's `J` runs, by version control system
+  vcs_ui = { jj = 'jjui', git = 'lazygit' },
+
+  -- Where new workspaces go
   workspace_dir = vim.fn.stdpath('data') .. '/workspaces',
 
   -- What a new agent runs, with its prompt appended

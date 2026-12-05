@@ -1,4 +1,4 @@
---- *huey.projects* One nvim server per jj workspace
+--- *huey.projects* One nvim server per workspace
 ---
 --- MIT License Copyright (c) 2026 Paul Fesenmeier
 ---
@@ -9,15 +9,15 @@
 --- - A list of projects: folders you work in, each with a name. Pinned in the
 ---   config, or added with `:ProjectAdd` to a JSON file every nvim shares.
 ---
---- - One headless nvim server per jj workspace of each project, started on
----   demand and listening on `<server_dir>/<project>/<workspace>.sock`. The
----   project's own folder is its `default` workspace, so a folder that is not
----   a jj repo has just that one.
+--- - One headless nvim server per workspace of each project, started on
+---   demand and listening on `<server_dir>/<project>/<workspace>.sock`.
+---   Workspaces are jj workspaces or git worktrees. The project's own folder
+---   is its `default` workspace, so a folder in no repo has just that one.
 ---
 --- - Moves your UI between servers with the built-in `:connect`, rather than
 ---   `:cd`, so every workspace keeps its own buffers, windows and terminals.
 ---
---- - Creates and removes jj workspaces outside the repo, in
+--- - Creates and removes workspaces outside the repo, in
 ---   `<workspace_dir>/<project>/<workspace>`.
 ---
 --- - Starts, lists, opens and stops agents (terminals running `agent_cmd`)
@@ -46,8 +46,9 @@
 --- - 'mini.pick', when set up, for the pickers. Otherwise they use
 ---   |vim.ui.select()|, and the agent picker has no preview and does not
 ---   refresh while open.
---- - `jj` for workspaces. Without it, or in a folder that is not a jj repo, a
----   project has only its `default` workspace.
+--- - `jj` or `git` for workspaces. A jj repo uses jj workspaces, any other
+---   git repo git worktrees (see `vcs` in |HueyProjects.config|). In a folder
+---   that is in neither, a project has only its `default` workspace.
 --- - `fd` for the folder list of |HueyProjects.pick_add()|. Without it and
 ---   'mini.pick', it asks for a path.
 --- - |huey.term| in each server, for agent states.
@@ -149,7 +150,15 @@ end
 --- It must be the same in every nvim. Without `$XDG_RUNTIME_DIR` (e.g. on
 --- macOS) `stdpath('run')` differs per process, so `$TMPDIR` is used instead.
 ---
---- `workspace_dir` - new jj workspaces go in
+--- `vcs` - version control systems that give a project workspaces, tried in
+--- this order: `'jj'` (jj workspaces) and `'git'` (git worktrees). A repo
+--- that is both, as jj's colocated repos are, uses the first. Use `{ 'git' }`
+--- to ignore jj, or `{}` for no workspaces besides `default`.
+---
+--- `vcs_ui` - program the explorer's `J` runs in a terminal, by version
+--- control system. A key left out keeps its default.
+---
+--- `workspace_dir` - new workspaces go in
 --- `<workspace_dir>/<project>/<workspace>`, outside the repo, so they never
 --- show up in its own file listings.
 ---
@@ -169,7 +178,13 @@ HueyProjects.config = {
   server_dir = default_server_dir(),
   --minidoc_replace_end
 
-  -- Where new jj workspaces go
+  -- Version control systems for workspaces, in order of preference
+  vcs = { 'jj', 'git' },
+
+  -- What |HueyProjects.open_vcs_ui()| runs, by version control system
+  vcs_ui = { jj = 'jjui', git = 'lazygit' },
+
+  -- Where new workspaces go
   --minidoc_replace_start workspace_dir = <stdpath('data')>/workspaces,
   workspace_dir = vim.fn.stdpath('data') .. '/workspaces',
   --minidoc_replace_end
@@ -182,9 +197,9 @@ HueyProjects.config = {
 local defaults = HueyProjects.config
 local opts = defaults
 
--- Each jj workspace of a project gets its own server, at
+-- Each workspace of a project gets its own server, at
 -- `<server_dir>/<project>/<workspace>.sock`. The project's own folder is the
--- `default` workspace, jj repo or not.
+-- `default` workspace, in a repo or not.
 local function sock_for(name, ws)
   return opts.server_dir .. '/' .. name .. '/' .. (ws or 'default') .. '.sock'
 end
@@ -368,7 +383,7 @@ local function self_server()
   end
 end
 
--- `default` first, then by name, the order `jj workspace list` gives
+-- `default` first, then by name, as workspace lists are
 local function ws_before(a, b)
   if a == 'default' or b == 'default' then return a == 'default' and b ~= a end
   return a < b
@@ -380,7 +395,7 @@ end
 local function running_workspaces(name)
   local candidates
   if is_win then
-    -- named pipes can't be listed by folder, so ask jj what there could be
+    -- named pipes can't be listed by folder, so ask what there could be
     candidates = vim.tbl_map(
       function(w) return w.name end,
       HueyProjects.workspaces(name) or { { name = 'default' } }
@@ -536,7 +551,7 @@ function HueyProjects.stop(name, ws)
 end
 
 --- Every workspace of every project, in configuration order and then
---- workspace order. A project that is not a jj repo has only `default`.
+--- workspace order. A project in no repo has only `default`.
 --- @return { project: string, workspace: string, path: string }[]
 function HueyProjects.targets()
   local out = {}
@@ -1023,17 +1038,20 @@ function HueyProjects.open_agent(name, ws, bufnr)
   if not is_self(sock_for(name, ws)) then HueyProjects.connect(name, ws) end
 end
 
--- Shows the first running jjui terminal. Failing that, it shows a jjui
--- terminal a session restored but nobody has entered yet: such a buffer
--- keeps its `term://` name but is not a terminal until shown, and showing it
--- starts jjui. Starts a new one when there is neither. Matches names ending
--- in `:jjui`, as `:term jjui` makes, or `/jjui`, as a full path to it makes.
-local show_jjui = [[
-  local function is_jjui(b) return vim.api.nvim_buf_get_name(b):match('^term://.*[:/]jjui$') end
+-- Shows the first running terminal of program `...`. Failing that, it shows
+-- one a session restored but nobody has entered yet: such a buffer keeps its
+-- `term://` name but is not a terminal until shown, and showing it starts the
+-- program. Starts a new one when there is neither. Matches names ending in
+-- `:<prog>`, as `:term <prog>` makes, or `/<prog>`, as a full path makes.
+local show_ui = [[
+  local prog = ...
+  local function is_ui(b)
+    return vim.api.nvim_buf_get_name(b):match('^term://.*[:/]' .. vim.pesc(prog) .. '$')
+  end
   local bufs = vim.api.nvim_list_bufs()
   for _, b in ipairs(bufs) do
     if vim.bo[b].buftype == 'terminal'
-      and is_jjui(b)
+      and is_ui(b)
       and vim.fn.jobwait({ vim.bo[b].channel }, 0)[1] == -1
     then
       vim.cmd.buffer(b)
@@ -1041,28 +1059,35 @@ local show_jjui = [[
     end
   end
   for _, b in ipairs(bufs) do
-    if vim.bo[b].buftype == '' and vim.bo[b].buflisted and is_jjui(b) then
+    if vim.bo[b].buftype == '' and vim.bo[b].buflisted and is_ui(b) then
       vim.cmd.buffer(b)
       return b
     end
   end
   local buf = vim.api.nvim_create_buf(true, false)
-  vim.api.nvim_buf_call(buf, function() vim.fn.jobstart('jjui', { term = true }) end)
+  vim.api.nvim_buf_call(buf, function() vim.fn.jobstart(prog, { term = true }) end)
   vim.cmd.buffer(buf)
   return buf
 ]]
 
 --- Switches the server of workspace `ws` (default `default`) of project
---- `name` to its first running jjui terminal, starting one if there is none,
---- then connects the UI to it when it is another server.
+--- `name` to its first running terminal of the program for its version
+--- control system (`vcs_ui` of |HueyProjects.config|: jjui or lazygit),
+--- starting one if there is none, then connects the UI to it when it is
+--- another server.
 --- @param name string
 --- @param ws string?
-function HueyProjects.open_jjui(name, ws)
+function HueyProjects.open_vcs_ui(name, ws)
   ws = ws or 'default'
+  local kind = HueyProjects.vcs(name)
+  if not kind then
+    return vim.notify(('projects: %s is not in a jj or git repo'):format(name), vim.log.levels.WARN)
+  end
+  local prog = (opts.vcs_ui or {})[kind] or defaults.vcs_ui[kind]
   if not HueyProjects.ensure(name, ws) then return end
-  if not run_in(name, ws, show_jjui) then
+  if not run_in(name, ws, show_ui, { prog }) then
     vim.notify(
-      ('projects: failed to open jjui in %s'):format(HueyProjects.label(name, ws)),
+      ('projects: failed to open %s in %s'):format(prog, HueyProjects.label(name, ws)),
       vim.log.levels.ERROR
     )
     return
@@ -1070,56 +1095,151 @@ function HueyProjects.open_jjui(name, ws)
   if not is_self(sock_for(name, ws)) then HueyProjects.connect(name, ws) end
 end
 
--- Runs jj in `cwd`. Returns stdout, or nil and the error when it fails or
--- jj is not installed.
-local function jj(cwd, args)
-  local cmd = vim.list_extend({ 'jj', '--no-pager' }, args)
-  local ok, out = pcall(
-    function() return vim.system(cmd, { cwd = cwd, text = true }):wait() end
-  )
+-- Runs `cmd` in `cwd`. Returns stdout, or nil and the error when it fails
+-- or its program is not installed.
+local function exec(cwd, cmd)
+  local ok, out = pcall(function() return vim.system(cmd, { cwd = cwd, text = true }):wait() end)
   if not ok then return nil, out end
   if out.code ~= 0 then return nil, vim.trim(out.stderr) end
   return out.stdout
 end
 
-local function jj_failed(args, err)
-  vim.notify(('projects: jj %s: %s'):format(args[1], err), vim.log.levels.ERROR)
+-- What each version control system does for workspaces. Every function runs
+-- in the project's folder `root`; on failure it returns nil and a message
+-- naming the command that failed.
+local backends = {}
+
+local function jj(root, args) return exec(root, vim.list_extend({ 'jj', '--no-pager' }, args)) end
+
+local function git(root, args) return exec(root, vim.list_extend({ 'git' }, args)) end
+
+-- `prog` and `args` as a message prefix, e.g. 'jj workspace add'
+local function failed(prog, args, err) return nil, ('%s %s %s: %s'):format(prog, args[1], args[2] or '', err) end
+
+backends.jj = {
+  is_repo = function(root) return jj(root, { 'root' }) ~= nil end,
+
+  list = function(root)
+    -- --ignore-working-copy: listing should not snapshot the working copy
+    local args = {
+      'workspace',
+      'list',
+      '--ignore-working-copy',
+      '-T',
+      -- stringify: a bare name is quoted when it holds spaces or symbols
+      [[stringify(name) ++ "\t" ++ self.root() ++ "\n"]],
+    }
+    local out, err = jj(root, args)
+    if not out then return failed('jj', args, err) end
+    local list = {}
+    for line in vim.gsplit(out, '\n', { trimempty = true }) do
+      local ws, path = line:match('^(.-)\t(.*)$')
+      if ws then
+        local entry = { name = ws, path = vim.fs.normalize(path) }
+        table.insert(list, ws == 'default' and 1 or #list + 1, entry)
+      end
+    end
+    return list
+  end,
+
+  add = function(root, ws, path)
+    local args = { 'workspace', 'add', '--name', ws, path }
+    local out, err = jj(root, args)
+    if not out then return failed('jj', args, err) end
+    return true
+  end,
+
+  -- jj keeps the working copy's commit, so nothing is lost
+  remove = function(root, ws)
+    local args = { 'workspace', 'forget', ws }
+    local out, err = jj(root, args)
+    if not out then return failed('jj', args, err) end
+    return true
+  end,
+}
+
+-- A git worktree's name is its folder's name: worktrees made here live at
+-- `<workspace_dir>/<project>/<name>`. The main worktree is `default`.
+backends.git = {
+  is_repo = function(root) return git(root, { 'rev-parse', '--show-toplevel' }) ~= nil end,
+
+  list = function(root)
+    local args = { 'worktree', 'list', '--porcelain' }
+    local out, err = git(root, args)
+    if not out then return failed('git', args, err) end
+    local list = {}
+    -- one block per worktree, separated by blank lines
+    for block in vim.gsplit(out, '\n\n', { plain = true, trimempty = true }) do
+      local path = block:match('^worktree (.-)\n') or block:match('^worktree (.*)$')
+      local bare = block:find('\nbare') ~= nil
+      if path and not bare then
+        path = vim.fs.normalize(path)
+        local name = #list == 0 and 'default' or vim.fs.basename(path)
+        list[#list + 1] = { name = name, path = path }
+      end
+    end
+    return list
+  end,
+
+  -- Checks out branch `ws`, made from the project's HEAD when it does not
+  -- exist yet. Branch names can't hold spaces, so those become dashes.
+  add = function(root, ws, path)
+    local branch = ws:gsub('%s+', '-')
+    local exists = git(root, { 'show-ref', '--verify', '--quiet', 'refs/heads/' .. branch }) ~= nil
+    local args = exists and { 'worktree', 'add', path, branch } or { 'worktree', 'add', '-b', branch, path }
+    local out, err = git(root, args)
+    if not out then return failed('git', args, err) end
+    return true
+  end,
+
+  -- Keeps the branch. Refuses a worktree with changes, as git does, since
+  -- removing it would lose them.
+  remove = function(root, _, path)
+    if vim.uv.fs_stat(path) == nil then
+      local args = { 'worktree', 'prune' }
+      local out, err = git(root, args)
+      if not out then return failed('git', args, err) end
+      return true
+    end
+    local args = { 'worktree', 'remove', path }
+    local out, err = git(root, args)
+    if not out then return failed('git', args, err) end
+    return true
+  end,
+}
+
+--- Version control system of project `name`: the first in `vcs` of
+--- |HueyProjects.config| whose program is installed and finds a repo in the
+--- project's folder.
+--- @param name string
+--- @return 'jj'|'git'|nil
+function HueyProjects.vcs(name)
+  local project = find(name)
+  if not project then return end
+  for _, kind in ipairs(opts.vcs or {}) do
+    local backend = backends[kind]
+    if backend and backend.is_repo(project.path) then return kind end
+  end
 end
 
---- jj workspaces of project `name`, the default one first. Nil when the
---- project is unknown or not a jj repo.
+--- Workspaces of project `name`, the default one first: jj workspaces or git
+--- worktrees, see |HueyProjects.vcs()|. Nil when the project is unknown or
+--- in no repo.
 --- @param name string
 --- @return { name: string, path: string }[]?
 function HueyProjects.workspaces(name)
-  local project = find(name)
-  if not project then return end
-  -- quietly nil for a plain folder or git repo
-  if not jj(project.path, { 'root' }) then return end
-  -- --ignore-working-copy: listing should not snapshot the working copy
-  local args = {
-    'workspace',
-    'list',
-    '--ignore-working-copy',
-    '-T',
-    -- stringify: a bare name is quoted when it holds spaces or symbols
-    [[stringify(name) ++ "\t" ++ self.root() ++ "\n"]],
-  }
-  local out, err = jj(project.path, args)
-  if not out then return jj_failed(args, err) end
-  local list = {}
-  for line in vim.gsplit(out, '\n', { trimempty = true }) do
-    local ws, path = line:match('^(.-)\t(.*)$')
-    if ws then
-      local entry = { name = ws, path = vim.fs.normalize(path) }
-      table.insert(list, ws == 'default' and 1 or #list + 1, entry)
-    end
-  end
+  local kind = HueyProjects.vcs(name)
+  -- quietly nil for a plain folder
+  if not kind then return end
+  local list, err = backends[kind].list(find(name).path)
+  if not list then return vim.notify('projects: ' .. err, vim.log.levels.ERROR) end
   return list
 end
 
---- Creates jj workspace `ws` for project `name` at
---- `<workspace_dir>/<name>/<ws>`. Its working copy sits on the same parent as
---- the project's own.
+--- Creates workspace `ws` for project `name` at
+--- `<workspace_dir>/<name>/<ws>`. With jj, its working copy sits on the same
+--- parent as the project's own. With git, it is a worktree on branch `ws`
+--- (spaces become dashes), made from the project's HEAD unless it exists.
 --- @param name string
 --- @param ws string
 --- @return string? path of the new workspace
@@ -1130,25 +1250,27 @@ function HueyProjects.add_workspace(name, ws)
     return
   end
   -- the name is also a folder name, so it can't nest or hide
-  if ws == '' or ws:find('[/\\]') or ws:find('^%.') then
-    vim.notify(
-      ("projects: '%s' is not a valid workspace name"):format(ws),
-      vim.log.levels.ERROR
-    )
+  if ws == '' or ws == 'default' or ws:find('[/\\]') or ws:find('^%.') then
+    vim.notify(("projects: '%s' is not a valid workspace name"):format(ws), vim.log.levels.ERROR)
+    return
+  end
+  local kind = HueyProjects.vcs(name)
+  if not kind then
+    vim.notify(('projects: %s is not in a jj or git repo'):format(name), vim.log.levels.ERROR)
     return
   end
   local path = vim.fs.joinpath(opts.workspace_dir, name, ws)
   vim.fn.mkdir(vim.fs.dirname(path), 'p')
-  local args = { 'workspace', 'add', '--name', ws, path }
-  local out, err = jj(project.path, args)
-  if not out then return jj_failed(args, err) end
+  local ok, err = backends[kind].add(project.path, ws, path)
+  if not ok then return vim.notify('projects: ' .. err, vim.log.levels.ERROR) end
   return path
 end
 
---- Deletes jj workspace `ws` of project `name`: stops its server, and the
---- agents in it, then forgets it in jj and deletes its folder. Refuses
---- `default`, which is the project's own folder, and the workspace this nvim
---- is in.
+--- Deletes workspace `ws` of project `name`: stops its server, and the
+--- agents in it, then forgets it and deletes its folder. With jj its commit
+--- is kept; with git its branch is, and a worktree with uncommitted changes
+--- is refused before anything stops. Refuses `default`, which is the
+--- project's own folder, and the workspace this nvim is in.
 --- @param name string
 --- @param ws string
 --- @return boolean? true when removed
@@ -1178,12 +1300,16 @@ function HueyProjects.remove_workspace(name, ws)
   if vim.startswith(real(find(name).path), real(found.path)) then
     return refuse('its folder holds the project')
   end
+  local kind = HueyProjects.vcs(name)
+  if kind == 'git' and vim.uv.fs_stat(found.path) then
+    local changes = git(found.path, { 'status', '--porcelain' })
+    if changes ~= '' then return refuse(changes and 'it has uncommitted changes' or 'git status failed in it') end
+  end
 
   local sock = sock_for(name, ws)
   if probe(sock) then stop_one(sock) end
-  local args = { 'workspace', 'forget', ws }
-  local out, err = jj(find(name).path, args)
-  if not out then return jj_failed(args, err) end
+  local ok, err = backends[kind].remove(find(name).path, ws, found.path)
+  if not ok then return vim.notify('projects: ' .. err, vim.log.levels.ERROR) end
   -- the folder may already be gone, which is fine
   local exists = vim.uv.fs_stat(found.path) ~= nil
   if exists and vim.fn.delete(found.path, 'rf') ~= 0 then
@@ -1224,26 +1350,30 @@ function HueyProjects.current_name()
   return vim.fn.fnamemodify(vim.fn.getcwd(), ':t')
 end
 
---- Name of the jj workspace this nvim is in. A project server knows by its own
+--- Name of the workspace this nvim is in. A project server knows by its own
 --- socket. Any other nvim goes by cwd: 'default' in the project's own folder,
---- the folder name under `workspace_dir` otherwise. Nil outside a project or a
---- jj repo. Read from the filesystem rather than jj, so it is cheap enough for
+--- the folder name under `workspace_dir` otherwise. Nil outside a project, or
+--- in a project whose folder holds no `.jj` or `.git` of a system in `vcs`.
+--- Read from the filesystem rather than jj or git, so it is cheap enough for
 --- the statusline.
 --- @return string?
 function HueyProjects.current_workspace()
   local i = HueyProjects.current_index()
   if not i then return end
   local p = list()[i]
-  local has_jj = vim.uv.fs_stat(vim.fs.joinpath(p.path, '.jj')) ~= nil
+  -- read from the folder rather than jj or git, to stay cheap
+  local has_repo = vim.iter(opts.vcs or {}):any(
+    function(kind) return vim.uv.fs_stat(vim.fs.joinpath(p.path, '.' .. kind)) ~= nil end
+  )
   local _, self_ws = self_server()
   if self_ws then
-    if self_ws ~= 'default' or has_jj then return self_ws end
+    if self_ws ~= 'default' or has_repo then return self_ws end
     return
   end
   local cwd = vim.fn.resolve(vim.fn.getcwd())
   local ws_root = vim.fn.resolve(vim.fs.joinpath(opts.workspace_dir, p.name))
   if vim.fs.dirname(cwd) == ws_root then return vim.fs.basename(cwd) end
-  if cwd == vim.fn.resolve(p.path) and has_jj then return 'default' end
+  if cwd == vim.fn.resolve(p.path) and has_repo then return 'default' end
 end
 
 --- `HueyProjects.current_name()`, with the workspace after a slash unless it is

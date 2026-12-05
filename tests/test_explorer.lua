@@ -189,7 +189,7 @@ T['keys']['<CR> connects to the project under the cursor'] = function()
   eq(is_float(), false)
 end
 
-T['keys']['l on a project that is not a jj repo stays put'] = function()
+T['keys']['l on a project in no repo stays put'] = function()
   setup({})
   open()
   local win = child.api.nvim_get_current_win()

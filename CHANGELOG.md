@@ -17,10 +17,19 @@
 
 ### huey.projects
 
+- Workspaces are git worktrees in a git repo, as well as jj workspaces in a
+  jj repo. The new `vcs` option sets which are used and in what order.
+- `open_jjui()` is now `open_vcs_ui()`: jjui for jj, lazygit for git, set
+  with the new `vcs_ui` option. It warns on a project in no repo instead of
+  starting a program that fails.
+
 - Expose the merged config as `HueyProjects.config`, and create the global
   `HueyProjects` on setup.
 
 ### huey.explorer
+
+- The workspaces pane and `J` work in git repos, through git worktrees and
+  lazygit.
 
 - Add `setup()`, which creates the global `HueyExplorer`.
 

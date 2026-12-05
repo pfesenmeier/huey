@@ -1,6 +1,6 @@
 # huey
 
-Run coding agents side by side, each in its own jj workspace, and keep track
+Run coding agents side by side, each in its own jj workspace or git worktree, and keep track
 of all of them from one Neovim.
 
 Every workspace gets its own headless nvim server, and your UI moves between
@@ -17,7 +17,7 @@ each is set up on its own, and none creates mappings.
 
 | Module | Description | Overview | Help file |
 | --- | --- | --- | --- |
-| huey.projects | One nvim server per jj workspace | [README](readmes/huey-projects.md) | [Documentation](doc/huey-projects.txt) |
+| huey.projects | One nvim server per workspace | [README](readmes/huey-projects.md) | [Documentation](doc/huey-projects.txt) |
 | huey.explorer | Explore projects, workspaces and agents | [README](readmes/huey-explorer.md) | [Documentation](doc/huey-explorer.txt) |
 | huey.term | Agent status in terminal buffers | [README](readmes/huey-term.md) | [Documentation](doc/huey-term.txt) |
 | huey.termlink | Clickable OSC 8 links in terminal buffers | [README](readmes/huey-termlink.md) | [Documentation](doc/huey-termlink.txt) |
@@ -47,9 +47,10 @@ No other plugin is needed. Optional:
 
 - [mini.pick](https://github.com/nvim-mini/mini.pick): used by the pickers
   when set up; `vim.ui.select()` otherwise.
-- `jj`: workspaces. Without it a project is only its `default` workspace.
+- `jj` or `git`: workspaces, as jj workspaces or git worktrees. In a folder
+  that is in neither repo a project is only its `default` workspace.
 - `fd`: the folder list when adding a project. Without it you type a path.
-- `jjui`: `J` in the explorer.
+- `jjui` or `lazygit`: `J` in the explorer, for jj and git projects.
 
 ## Installation
 
