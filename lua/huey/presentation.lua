@@ -20,6 +20,9 @@
 --- - Each slide is read from disk when it is shown, so edits made while
 ---   presenting appear the next time you land on it.
 ---
+--- - A slide can start with front matter, which is not shown. It sets
+---   `center` for that slide. See |HueyPresentation-front-matter|.
+---
 --- - Slides use the `markdown` filetype, so its syntax or tree-sitter
 ---   highlighting, and any Markdown renderer you have, apply. Markup is
 ---   concealed ('conceallevel' 2).
@@ -60,6 +63,35 @@
 --- `FloatTitle`, like any float.
 ---@tag HueyPresentation
 
+--- # Front matter ~
+---
+--- A slide can start with a front matter block: a line `---`, `key: value`
+--- lines, and a closing `---` (or `...`). It is left out of the slide. >markdown
+---
+---   ---
+---   center: true
+---   ---
+---
+---   # Huey
+---
+---   Agents side by side
+--- <
+--- Keys:
+---
+--- - `center` - `true` centers the slide in the window: each line across,
+---   and the whole slide up and down when it fits. A fenced code block moves
+---   as one, so its lines stay aligned. `false` shows the slide as written.
+---   Without the key, `center` of |HueyPresentation.config| applies.
+---
+--- Only `key: value` lines on one line each are read, not full YAML. `true`,
+--- `yes` and `on` are true; `false`, `no` and `off` are false. Other keys
+--- are ignored, so front matter written for other tools does no harm.
+---
+--- Centering pads lines with virtual text, so the buffer keeps the slide as
+--- written. Widths are measured before Markdown is concealed, so a line with
+--- concealed markup sits a little left of center.
+---@tag HueyPresentation-front-matter
+
 local HueyPresentation = {}
 local H = {}
 
@@ -73,6 +105,9 @@ local H = {}
 --- `dir` - folder of slides when |HueyPresentation.open()| gets none. `nil`
 --- means the current directory at the time of opening.
 ---
+--- `center` - whether slides are centered when their front matter does not
+--- say. See |HueyPresentation-front-matter|.
+---
 --- `mappings` - keys in the presentation window, each a key or a list of
 --- keys. `next` and `prev` take a count. Use an empty list to map nothing.
 ---
@@ -83,6 +118,9 @@ local H = {}
 HueyPresentation.config = {
   -- Folder of slides; nil for the current directory
   dir = nil,
+
+  -- Center slides whose front matter has no `center`
+  center = false,
 
   -- Keys in the presentation window
   mappings = {
@@ -122,7 +160,9 @@ HueyPresentation.setup = function(config)
     group = group,
     desc = 'Resize the presentation window',
     callback = function()
-      if HueyPresentation.is_open() then vim.api.nvim_win_set_config(H.state.win, H.win_config()) end
+      if not HueyPresentation.is_open() then return end
+      vim.api.nvim_win_set_config(H.state.win, H.win_config())
+      H.layout()
     end,
   })
 end
@@ -200,12 +240,13 @@ HueyPresentation.go = function(index)
 end
 
 --- The presentation as it stands, for a statusline or scripts.
----@return table|nil state `{ dir, files, index }`: the folder, the slide
----   paths in order and the current slide's index. Nil before anything was
----   opened.
+---@return table|nil state `{ dir, files, index, meta }`: the folder, the
+---   slide paths in order, the current slide's index and the front matter of
+---   the slide shown last (`{}` without any). Nil before anything was opened.
 HueyPresentation.get_state = function()
   if not H.state.dir then return nil end
-  return { dir = H.state.dir, files = vim.deepcopy(H.state.files), index = H.state.index }
+  local state = H.state
+  return { dir = state.dir, files = vim.deepcopy(state.files), index = state.index, meta = vim.deepcopy(state.meta) }
 end
 
 -- Helper data ================================================================
@@ -213,7 +254,11 @@ end
 H.default_config = vim.deepcopy(HueyPresentation.config)
 
 -- The folder and slide survive closing the window; the buffer does not
-H.state = { dir = nil, files = {}, index = 1, buf = nil, win = nil }
+H.state = { dir = nil, files = {}, index = 1, meta = {}, buf = nil, win = nil }
+
+H.ns = vim.api.nvim_create_namespace('HueyPresentation')
+
+H.booleans = { ['true'] = true, yes = true, on = true, ['false'] = false, no = false, off = false }
 
 -- Helper functionality =======================================================
 
@@ -332,12 +377,103 @@ H.style_win = function(win)
   vim.wo[win][0].signcolumn = 'no'
 end
 
+--- Splits front matter off a slide's lines.
+---@param lines string[]
+---@return table meta Keys to values: booleans for true/false words, else strings.
+---@return string[] body The lines after the front matter.
+H.parse_front_matter = function(lines)
+  if not (lines[1] and lines[1]:find('^%-%-%-%s*$')) then return {}, lines end
+
+  local meta = {}
+  for i = 2, #lines do
+    local line = lines[i]
+    if line:find('^%-%-%-%s*$') or line:find('^%.%.%.%s*$') then
+      return meta, vim.list_slice(lines, i + 1)
+    end
+    local key, value = line:match('^%s*([%w_-]+)%s*:%s*(.-)%s*$')
+    if key then
+      value = value:gsub('^(["\'])(.*)%1$', '%2')
+      local bool = H.booleans[value:lower()]
+      if bool ~= nil then value = bool end
+      meta[key] = value
+    end
+  end
+
+  -- No closing line: not front matter
+  return {}, lines
+end
+
+--- Whether the shown slide is centered.
+---@return boolean
+H.is_centered = function()
+  local center = H.state.meta.center
+  if type(center) ~= 'boolean' then center = H.get_config().center end
+  return center == true
+end
+
+--- Pads the shown slide to the middle of the window with virtual text, or
+--- removes the padding when the slide is not centered.
+H.layout = function()
+  local state = H.state
+  vim.api.nvim_buf_clear_namespace(state.buf, H.ns, 0, -1)
+  local win = state.win
+  if not H.is_centered() then
+    return vim.api.nvim_win_call(win, function() vim.fn.winrestview({ topline = 1, topfill = 0 }) end)
+  end
+
+  local width = vim.api.nvim_win_get_width(win)
+  local height = vim.api.nvim_win_get_height(win)
+  local lines = vim.api.nvim_buf_get_lines(state.buf, 0, -1, false)
+  local widths = vim.tbl_map(vim.fn.strdisplaywidth, lines)
+
+  -- A fenced code block is padded by its widest line, so it stays aligned
+  local pad_width, block_start = {}, nil
+  for i, line in ipairs(lines) do
+    pad_width[i] = widths[i]
+    if line:find('^%s*```') or line:find('^%s*~~~') then
+      if block_start then
+        local widest = math.max(unpack(widths, block_start, i))
+        for j = block_start, i do
+          pad_width[j] = widest
+        end
+        block_start = nil
+      else
+        block_start = i
+      end
+    end
+  end
+
+  local rows = 0
+  for i, w in ipairs(widths) do
+    rows = rows + math.max(1, math.ceil(w / width))
+    local pad = math.floor((width - pad_width[i]) / 2)
+    if w > 0 and pad > 0 then
+      vim.api.nvim_buf_set_extmark(state.buf, H.ns, i - 1, 0, {
+        virt_text = { { string.rep(' ', pad) } },
+        virt_text_pos = 'inline',
+        right_gravity = false,
+      })
+    end
+  end
+
+  local fill = math.floor((height - rows) / 2)
+  if fill > 0 then
+    local virt_lines = {}
+    for _ = 1, fill do
+      virt_lines[#virt_lines + 1] = { { '' } }
+    end
+    vim.api.nvim_buf_set_extmark(state.buf, H.ns, 0, 0, { virt_lines = virt_lines, virt_lines_above = true })
+  end
+  vim.api.nvim_win_call(win, function() vim.fn.winrestview({ topline = 1, topfill = math.max(fill, 0) }) end)
+end
+
 --- Reads the current slide from disk into the buffer and titles the window.
 H.show = function()
   local state = H.state
   local file = state.files[state.index]
   local ok, lines = pcall(vim.fn.readfile, file)
   if not ok then lines = { ('Could not read %s'):format(file) } end
+  state.meta, lines = H.parse_front_matter(lines)
 
   vim.bo[state.buf].modifiable = true
   vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
@@ -346,6 +482,7 @@ H.show = function()
 
   vim.api.nvim_win_set_config(state.win, { title = H.title(), title_pos = 'center' })
   vim.api.nvim_win_set_cursor(state.win, { 1, 0 })
+  H.layout()
 end
 
 --- @private exported for 'tests/test_presentation.lua'

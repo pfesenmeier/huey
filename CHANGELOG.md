@@ -6,6 +6,8 @@
 
 - New module: a folder of Markdown files as slides in a floating window,
   moved through with `h`/`l` or the arrow keys.
+- Slides can start with front matter, which is not shown. `center: true`
+  centers a slide; the `center` option sets the default.
 
 ### Claude Code plugin
 
