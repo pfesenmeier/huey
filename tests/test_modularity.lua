@@ -12,7 +12,7 @@ local start_bare = function() child.restart({ '-u', 'NONE', '--cmd', 'set rtp+=.
 
 local T = new_set({ hooks = { pre_case = start_bare, post_once = child.stop } })
 
-T['sets up alone'] = new_set({ parametrize = { { 'term' }, { 'termlink' }, { 'projects' } } })
+T['sets up alone'] = new_set({ parametrize = { { 'term' }, { 'termlink' }, { 'projects' }, { 'presentation' } } })
 
 T['sets up alone']['without other modules'] = function(name)
   local args = name == 'projects' and { { store = vim.fn.tempname(), pinned = {} } } or {}

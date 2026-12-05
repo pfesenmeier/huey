@@ -21,6 +21,7 @@ each is set up on its own, and none creates mappings.
 | huey.explorer | Explore projects, workspaces and agents | [README](readmes/huey-explorer.md) | [Documentation](doc/huey-explorer.txt) |
 | huey.term | Agent status in terminal buffers | [README](readmes/huey-term.md) | [Documentation](doc/huey-term.txt) |
 | huey.termlink | Clickable OSC 8 links in terminal buffers | [README](readmes/huey-termlink.md) | [Documentation](doc/huey-termlink.txt) |
+| huey.presentation | Present a folder of Markdown files | [README](readmes/huey-presentation.md) | [Documentation](doc/huey-presentation.txt) |
 
 ## Dependencies
 
@@ -29,7 +30,8 @@ Between modules:
 - `huey.explorer` requires `huey.projects`.
 - `huey.projects` and `huey.explorer` show an agent's state only when
   `huey.term` is set up in the server it runs in.
-- `huey.term` and `huey.termlink` need no other huey module.
+- `huey.term`, `huey.termlink` and `huey.presentation` need no other huey
+  module.
 
 No other plugin is needed. Optional:
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### huey.presentation
+
+- New module: a folder of Markdown files as slides in a floating window,
+  moved through with `h`/`l` or the arrow keys.
+
 ### huey.projects
 
 - Expose the merged config as `HueyProjects.config`, and create the global
