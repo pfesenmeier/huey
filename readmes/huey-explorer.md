@@ -123,7 +123,8 @@ flowchart TB
 ## Installation
 
 Part of [huey](https://github.com/pfesenmeier/huey); install that. Needs
-`huey.projects` set up first, and `huey.term` in every project server for
+`huey.projects` set up first, `huey.agents` (set it up only to change
+`agent_cmd`), and `huey.term` in every project server for
 agent states.
 
 ## Setup

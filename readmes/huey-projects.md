@@ -24,8 +24,9 @@ page for installation, dependencies and common design principles.
   `:cd`, so every workspace keeps its own buffers, windows and terminals.
 - Creates and removes workspaces outside the repo, in
   `<workspace_dir>/<project>/<workspace>`.
-- Starts, lists, opens and stops agents in
-  any server over RPC. [huey.explorer](huey-explorer.md) is built on this.
+- Runs Lua in any workspace's server over RPC, with `run()`.
+  [huey.agents](huey-agents.md) and [huey.explorer](huey-explorer.md) are
+  built on this.
 - Pickers for workspaces and folders to add. They use
   [mini.pick](https://github.com/nvim-mini/mini.pick) when it is set up, and
   `vim.ui.select()` otherwise.
@@ -41,26 +42,6 @@ page for installation, dependencies and common design principles.
 
 Name a workspace `<project>/<workspace>` (`app/login`), or just `<project>`
 for its `default` one.
-
-## Agents
-
-One agent at a time, set by `agent_cmd`: Claude Code by default, or any
-other program. Give a command the prompt is appended to, or a function from
-the prompt to a command:
-
-```lua
--- Codex: the prompt is its last argument
-require('huey.projects').setup({ agent_cmd = { 'codex' } })
-
--- OpenCode: the prompt goes after a flag
-require('huey.projects').setup({
-  agent_cmd = function(prompt) return { 'opencode', '--prompt', prompt } end,
-})
-```
-
-Every agent is listed, with its state when it reports one through the agent
-status protocol (OSC 7501, see [huey.term](huey-term.md#protocol)). The `title` it reports is what the
-explorer shows it working on.
 
 ## Workspaces: jj or git
 
@@ -82,7 +63,7 @@ Part of [huey](https://github.com/pfesenmeier/huey); install that.
 
 Optional: `jj` or `git` for workspaces, `fd` to list folders when adding a
 project, mini.pick for richer pickers, `jjui` or `lazygit` for `J` in the
-explorer, and `huey.term` set up in your config for agent states.
+explorer.
 
 ## Setup
 
@@ -115,10 +96,6 @@ vim.keymap.set('n', '<Leader>wq', p.quit, { desc = 'Quit workspace' })
 
   -- Where new workspaces go
   workspace_dir = vim.fn.stdpath('data') .. '/workspaces',
-
-  -- The agent: a command the prompt is appended to, or a function from the
-  -- prompt to a command
-  agent_cmd = { 'claude' },
 }
 ```
 

@@ -28,6 +28,8 @@ Features:
 
 - |huey.projects|, for the projects, workspaces and servers. Set it up first
   with |HueyProjects.setup()|; the explorer reads its config.
+- |huey.agents|, for the agents. It needs no setup unless you change
+  `agent_cmd` (see |HueyAgents.config|).
 - |huey.term| in every project server, for agent states. Without it agent
   panes list only the agents the explorer started, with no state.
 - `jj` or `git` for workspaces, and `jjui` or `lazygit` for `J`.
@@ -133,7 +135,7 @@ Workspaces pane:
 - Rename a line: delete the old workspace and create the new one.
 
 Agents pane of one workspace:
-- Add a line: start `agent_cmd` (see |HueyProjects.config|) with the line
+- Add a line: start `agent_cmd` (see |HueyAgents.config|) with the line
   as its prompt, in a new terminal of that workspace's server, starting
   the server if needed. What the server shows does not change. The agent is listed with its prompt until it reports a
   status.

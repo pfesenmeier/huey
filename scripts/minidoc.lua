@@ -42,6 +42,7 @@ end
 local modules = {
   'init',
   'projects',
+  'agents',
   'explorer',
   'term',
   'termlink',

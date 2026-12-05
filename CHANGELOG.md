@@ -15,8 +15,22 @@
   config, as the plugin `huey` in `claude/`. The repo is its marketplace:
   `claude plugin install huey@huey`.
 
+### huey.agents
+
+- New module: the agent half of `huey.projects`, split out so that
+  `huey.projects` only manages workspaces and their servers. Moved from
+  `huey.projects`:
+  - `agents()` is now `list()`, `add_agent()` is `add()`, `remove_agent()`
+    is `remove()` and `open_agent()` is `open()`.
+  - The `agent_cmd` option: set it with
+    `require('huey.agents').setup({ agent_cmd = ... })`. It works without
+    setup, with Claude Code as the agent.
+
 ### huey.projects
 
+- New `run(name, ws, code, args, on_done)` runs Lua in a workspace's server,
+  in process when that is this nvim; with `on_done` it doesn't block.
+- `connect()` does nothing more when the server is this nvim.
 - Workspaces are git worktrees in a git repo, as well as jj workspaces in a
   jj repo. jj is tried first, so a colocated repo uses jj.
 - Any agent, not just Claude Code, one at a time: `agent_cmd` can be a
