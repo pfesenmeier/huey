@@ -7,6 +7,12 @@
 - New module: a folder of Markdown files as slides in a floating window,
   moved through with `h`/`l` or the arrow keys.
 
+### Claude Code plugin
+
+- New: the `nvim-run` and `nvim-state` skills, moved out of a personal
+  config, as the plugin `huey` in `claude/`. The repo is its marketplace:
+  `claude plugin install huey@huey`. See `docs/distributing-skills.md`.
+
 ### huey.projects
 
 - Expose the merged config as `HueyProjects.config`, and create the global

@@ -1,0 +1,12 @@
+{
+  "name": "huey",
+  "description": "Claude Code plugins from huey",
+  "owner": { "name": "Paul Fesenmeier" },
+  "plugins": [
+    {
+      "name": "huey",
+      "source": "./claude",
+      "description": "Skills for Claude Code running inside Neovim: nvim-run and nvim-state."
+    }
+  ]
+}

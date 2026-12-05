@@ -23,6 +23,16 @@ each is set up on its own, and none creates mappings.
 | huey.termlink | Clickable OSC 8 links in terminal buffers | [README](readmes/huey-termlink.md) | [Documentation](doc/huey-termlink.txt) |
 | huey.presentation | Present a folder of Markdown files | [README](readmes/huey-presentation.md) | [Documentation](doc/huey-presentation.txt) |
 
+Also here: a [Claude Code plugin](claude/README.md) with two skills for
+Claude Code running in a Neovim terminal. `/huey:nvim-run` runs tests and
+builds in a terminal buffer you can watch; `/huey:nvim-state` reads your
+editor's buffers, selection and diagnostics. It installs separately:
+
+```sh
+claude plugin marketplace add pfesenmeier/huey
+claude plugin install huey@huey
+```
+
 ## Dependencies
 
 Between modules:
