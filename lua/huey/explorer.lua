@@ -114,7 +114,7 @@
 --- - Delete a line: drop the project from the list. Its servers stop, taking
 ---   their agents with them; nothing on disk is touched. Pinned projects and
 ---   the current one stay.
---- - Adding projects here is not supported: use `:ProjectAdd`.
+--- - Adding projects here is not supported: use `:HueyProjectAdd`.
 ---
 --- Workspaces pane:
 --- - Add a line `name`: create the workspace at
@@ -271,6 +271,13 @@ H.timer = nil
 local refresh_ms = 1000
 
 H.is_open = function(win) return win ~= nil and vim.api.nvim_win_is_valid(win) end
+
+--- Place of the current project in `projects.list()`, or nil outside one.
+--- @return integer?
+H.current_index = function()
+  local current = projects.current()
+  return current and current.index
+end
 
 --- Focuses `win`, showing it first if `H.layout()` hid it; a hidden window
 --- can't take focus.
@@ -431,7 +438,7 @@ end
 
 --- Re-reads every agent from the running servers.
 H.fetch = function()
-  H.all = projects.all_agents()
+  H.all = projects.agents()
   H.status_count = #H.all
 end
 
@@ -570,7 +577,7 @@ H.connect = function()
   if not name then return end
   H.close()
   -- already here; `:connect` to our own server would go nowhere
-  if lnum == projects.current_index() then return end
+  if lnum == H.current_index() then return end
   vim.schedule(function() projects.connect(name) end)
 end
 
@@ -586,10 +593,11 @@ end
 --- @param buf integer
 --- @return integer width widest line, glyph and path included
 H.render_projects = function(buf)
-  local names = projects.names()
+  local list = projects.list()
+  local names = vim.tbl_map(function(p) return p.name end, list)
   H.projects.buf = buf
   H.projects.names = names
-  H.projects.paths = projects.paths()
+  H.projects.paths = vim.tbl_map(function(p) return p.path end, list)
   H.projects.running = vim.tbl_map(
     function(name) return projects.status(name) == 'running' end,
     names
@@ -604,7 +612,7 @@ end
 --- @return integer width widest line, glyph and details included
 H.mark_projects = function()
   local p = H.projects
-  local current = projects.current_index()
+  local current = H.current_index()
   local rows = {}
   for i, name in ipairs(p.names) do
     rows[i] = {
@@ -671,19 +679,19 @@ end
 --- Plans removing every project whose line was deleted from the list,
 --- stopping its servers. Nothing on disk is touched. The current project is
 --- where this nvim runs, so it is not removed. New lines are not projects to
---- add; that takes a folder, which `:ProjectAdd` picks.
+--- add; that takes a folder, which `:HueyProjectAdd` picks.
 --- @return huey.Plan
 H.plan_projects = function()
   local p = H.projects
   local removed, added = H.diff_names(p.buf, p.names)
-  local current = p.names[projects.current_index() or 0]
+  local current = p.names[H.current_index() or 0]
   if vim.tbl_contains(removed, current) then
     vim.notify("explorer: can't remove the current project; kept " .. current, vim.log.levels.WARN)
     removed = vim.tbl_filter(function(n) return n ~= current end, removed)
   end
   if #added > 0 then
     vim.notify(
-      'explorer: adding projects is not supported, use :ProjectAdd; ignored '
+      'explorer: adding projects is not supported, use :HueyProjectAdd; ignored '
         .. table.concat(added, ', '),
       vim.log.levels.WARN
     )
@@ -750,7 +758,8 @@ end
 
 --- True when this nvim is in workspace `ws` of project `name`.
 H.is_current = function(name, ws)
-  return projects.current_name() == name and projects.current_workspace() == ws
+  local current = projects.current()
+  return current ~= nil and current.name == name and current.workspace == ws
 end
 
 --- Lists the workspaces of the pane's project from jj or git, dropping any
@@ -1409,7 +1418,7 @@ HueyExplorer.open = function()
   H.style(win)
   vim.api.nvim_win_set_cursor(
     win,
-    { math.min(projects.current_index() or 1, math.max(count, 1)), 0 }
+    { math.min(H.current_index() or 1, math.max(count, 1)), 0 }
   )
 
   H.map(buf, '<CR>', H.connect, 'Connect to project')
@@ -1443,15 +1452,15 @@ end
 --- cursor on the current workspace. Outside a project it only says so.
 --- Reopens it when it is already open.
 HueyExplorer.open_workspaces = function()
-  if not projects.current_index() then
-    return vim.notify('explorer: not in a project', vim.log.levels.WARN)
+  if not H.current_index() then
+    return vim.notify('explorer: not in a project: start nvim in a project folder, or add this one with :HueyProjectAdd', vim.log.levels.WARN)
   end
   H.close()
   HueyExplorer.open()
   H.open_workspaces()
   local ws = H.workspaces
   if not H.is_open(ws.win) then return end
-  local current = projects.current_workspace()
+  local current = projects.current().workspace
   for i, name in ipairs(ws.names) do
     if name == current then vim.api.nvim_win_set_cursor(ws.win, { i, 0 }) end
   end
@@ -1471,7 +1480,7 @@ H.status_fetching = false
 H.status_fetch = function()
   if H.status_fetching then return end
   H.status_fetching = true
-  projects.all_agents_async(function(agents)
+  projects.agents(nil, function(agents)
     H.status_fetching = false
     local n = #agents
     if n == H.status_count then return end

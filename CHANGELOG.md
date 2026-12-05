@@ -13,7 +13,7 @@
 
 - New: the `nvim-run` and `nvim-state` skills, moved out of a personal
   config, as the plugin `huey` in `claude/`. The repo is its marketplace:
-  `claude plugin install huey@huey`. See `docs/distributing-skills.md`.
+  `claude plugin install huey@huey`.
 
 ### huey.projects
 

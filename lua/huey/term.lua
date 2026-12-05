@@ -73,7 +73,7 @@
 --- When a terminal's process exits, a `working`, `blocked` or `idle` status
 --- goes, since nothing can be working any more; `done` and `error` stay until
 --- the buffer is wiped. A running terminal that has reported before stays an
---- agent (|HueyTerm.is_bot()|) after it sends `state=clear`.
+--- agent (|HueyTerm.is_agent()|) after it sends `state=clear`.
 ---@tag HueyTerm-protocol
 
 local HueyTerm = {}
@@ -100,7 +100,7 @@ local bufstatuses = {}
 local first_seen = {}
 
 --- @type table<integer, true> terminals that have reported and are still running
-local bots = {}
+local agents = {}
 
 --- @type table<integer, true> terminals whose statuses arrive as OSC 7501, so reports are ignored
 local native = {}
@@ -242,14 +242,14 @@ HueyTerm.statuses = function() return bufstatuses end
 --- status right now (e.g. one that sent state=clear).
 ---@param buf number
 ---@return boolean
-HueyTerm.is_bot = function(buf) return bots[buf] == true end
+HueyTerm.is_agent = function(buf) return agents[buf] == true end
 
 --- Stores `parsed` as `buf`'s status and tells the tabline and the outer
 --- terminal.
 --- @param buf integer
 --- @param parsed table from H.parse_status
 H.apply = function(buf, parsed)
-  bots[buf] = true
+  agents[buf] = true
   if parsed.state == 'clear' then
     if not bufstatuses[buf] then return end
     bufstatuses[buf] = nil
@@ -280,8 +280,8 @@ HueyTerm.report_buf = function(buf, record)
   if native[buf] then return false end
 
   H.apply(buf, H.from_record(record))
-  -- a bot is a running terminal, and this one may already have exited
-  if vim.fn.jobwait({ vim.bo[buf].channel }, 0)[1] ~= -1 then bots[buf] = nil end
+  -- an agent is a running terminal, and this one may already have exited
+  if vim.fn.jobwait({ vim.bo[buf].channel }, 0)[1] ~= -1 then agents[buf] = nil end
   return true
 end
 
@@ -328,7 +328,7 @@ H.create_autocmds = function()
     group = gr,
     desc = 'Drop statuses a dead process can no longer hold',
     callback = function(ev)
-      bots[ev.buf] = nil
+      agents[ev.buf] = nil
       native[ev.buf] = nil
       local status = bufstatuses[ev.buf]
       if not status then return end
@@ -346,10 +346,10 @@ H.create_autocmds = function()
     group = gr,
     desc = 'Forget a wiped buffer so a reused number starts clean',
     callback = function(ev)
-      local had = bufstatuses[ev.buf] or bots[ev.buf]
+      local had = bufstatuses[ev.buf] or agents[ev.buf]
       bufstatuses[ev.buf] = nil
       first_seen[ev.buf] = nil
-      bots[ev.buf] = nil
+      agents[ev.buf] = nil
       native[ev.buf] = nil
       if had then H.forward_status() end
     end,

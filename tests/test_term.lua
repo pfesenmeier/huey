@@ -132,7 +132,7 @@ T['answers the probe'] = function()
   eq(child.lua_get('vim.fn.readblob(...)', { out }), '\27]7501;?\27\\')
 end
 
-local is_bot = function() return child.lua_get('HueyTerm.is_bot(_G.term_buf)') end
+local is_agent = function() return child.lua_get('HueyTerm.is_agent(_G.term_buf)') end
 
 T['keeps a status when the buffer is visited'] = function()
   start_term(osc('state=done') .. '; sleep 30')
@@ -142,25 +142,25 @@ T['keeps a status when the buffer is visited'] = function()
   eq(icon(), '●')
 end
 
-T['stays a bot after state=clear'] = function()
+T['stays an agent after state=clear'] = function()
   start_term(osc('state=working') .. '; read x; ' .. osc('state=clear') .. '; sleep 30')
   wait_icon('∿')
   advance()
   wait_icon(nil)
-  eq(is_bot(), true)
+  eq(is_agent(), true)
 end
 
-T['a plain terminal is no bot'] = function()
+T['a plain terminal is no agent'] = function()
   start_term('sleep 30')
-  eq(is_bot(), false)
+  eq(is_agent(), false)
 end
 
-T['stops being a bot when its process exits'] = function()
+T['stops being an agent when its process exits'] = function()
   start_term(osc('state=done') .. '; read x')
   wait_icon('●')
   advance()
   eq(child.wait_for('_G.closed'), true)
-  eq(is_bot(), false)
+  eq(is_agent(), false)
 end
 
 T['forgets a wiped buffer'] = function()
@@ -277,8 +277,8 @@ T['takes a status by buffer after the job has exited'] = function()
   eq(child.lua_get([[HueyTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 4', app = 'nvim-run' })]]), true)
   eq(icon(), '⊘')
   eq(status().msg, 'exit 4')
-  -- an exited terminal is not a bot
-  eq(is_bot(), false)
+  -- an exited terminal is not an agent
+  eq(is_agent(), false)
 end
 
 T['does not notify for an nvim-run status'] = function()

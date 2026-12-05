@@ -15,7 +15,7 @@ local T = new_set({ hooks = { pre_case = start_bare, post_once = child.stop } })
 T['sets up alone'] = new_set({ parametrize = { { 'term' }, { 'termlink' }, { 'projects' }, { 'presentation' } } })
 
 T['sets up alone']['without other modules'] = function(name)
-  local args = name == 'projects' and { { store = vim.fn.tempname(), pinned = {} } } or {}
+  local args = name == 'projects' and { { store = vim.fn.tempname() } } or {}
   child.lua(('require("huey.%s").setup(...)'):format(name), args)
 
   eq(child.lua_get('package.loaded["mini.pick"] == nil'), true)
@@ -41,14 +41,13 @@ end
 
 T['projects picks with vim.ui.select without mini.pick'] = function()
   stub_select()
-  child.lua(
-    [[require('huey.projects').setup(...)]],
-    { { store = vim.fn.tempname(), pinned = { { name = 'here', path = vim.fn.getcwd() } } } }
-  )
+  local store = vim.fn.tempname()
+  vim.fn.writefile({ vim.json.encode({ { name = 'here', path = vim.fn.getcwd() } }) }, store)
+  child.lua([[require('huey.projects').setup(...)]], { { store = store } })
   child.lua([[require('huey.projects').pick()]])
   local selects = child.lua_get('_G.selects')
   eq(#selects, 1)
-  eq(selects[1].prompt, 'Projects')
+  eq(selects[1].prompt, 'Workspaces')
   eq(#selects[1].texts, 1)
   helpers.expect.match(selects[1].texts[1], 'here')
 end

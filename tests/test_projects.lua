@@ -7,7 +7,7 @@ local new_set = MiniTest.new_set
 local project_names = { 'alpha', 'beta', 'gamma', 'delta' }
 
 local temp_roots = {}
---- Real directories, so `M.current_index()` can resolve a cwd against them,
+--- Real directories, so `M.current()` can resolve a cwd against them,
 --- listed in a store file at `<root>/projects.json`.
 local new_projects = function()
   local root = vim.fn.tempname()
@@ -23,12 +23,10 @@ local new_projects = function()
   return root
 end
 
---- Options for `setup()` that read the store of `new_projects()`, with nothing
---- pinned so the list is exactly `project_names`.
+--- Options for `setup()` that read the store of `new_projects()`.
 local setup_opts = function(root)
   return {
     store = root .. '/projects.json',
-    pinned = {},
     server_dir = root .. '/servers',
     -- an agent that prints its prompt and stays running
     agent_cmd = { 'sh', '-c', 'echo "$0"; sleep 30' },
@@ -159,8 +157,6 @@ local setup_live = function()
     end
     _G.MiniPick = {
       start = function(o) _G.source = o.source end,
-      -- inactive, so the bots picker's refresh timer stops on its first tick
-      is_picker_active = function() return false end,
     }
   ]],
     { setup_opts(root) }
@@ -174,29 +170,6 @@ local child_listen_as = function(root, label)
   child.fn.serverstart(sock_of(root, label))
 end
 
---- `{ project, name }` of every item the picker was given, in order.
-local picked = function()
-  return child.lua_get([[vim.tbl_map(
-    function(i) return { i.project, i.name } end,
-    _G.source.items
-  )]])
-end
-
---- Confirms the item whose buffer name is `name`, then lets `vim.schedule` run.
-local choose = function(name)
-  child.lua(
-    [[
-    local name = ...
-    for _, i in ipairs(_G.source.items) do
-      if i.name == name then return _G.source.choose(i) end
-    end
-    error('no item named ' .. name)
-  ]],
-    { name }
-  )
-  child.poke_eventloop()
-end
-
 local T = new_set({
   hooks = {
     pre_case = child.setup,
@@ -208,52 +181,28 @@ local T = new_set({
   },
 })
 
-T['M.names()'] = new_set()
+--- Names of `M.list()`, in order.
+local names = function() return child.lua_get('vim.tbl_map(function(p) return p.name end, _G.projects.list())') end
 
-T['M.names()']['returns configured order'] = function()
+T['M.list()'] = new_set()
+
+T['M.list()']['returns the stored order'] = function()
   setup_ws({})
-  eq(child.lua_get('_G.projects.names()'), project_names)
+  eq(names(), project_names)
 end
 
-T['M.names()']['has no `home` entry'] = function()
-  setup_ws({})
-  eq(child.lua_get('vim.tbl_contains(_G.projects.names(), "home")'), false)
+T['M.list()']['skips a path listed twice'] = function()
+  local root = setup_ws({})
+  local store = root .. '/projects.json'
+  local spec = vim.json.decode(vim.fn.readfile(store)[1])
+  spec[#spec + 1] = { name = 'beta-again', path = root .. '/beta/' }
+  vim.fn.writefile({ vim.json.encode(spec) }, store)
+  eq(names(), project_names)
 end
 
---- Loads the module with `pinned(root)` as its pinned projects.
-local setup_pinned = function(pinned)
-  local root = new_projects()
-  local o = setup_opts(root)
-  o.pinned = pinned(root)
-  child.lua('_G.projects = require("huey.projects"); _G.projects.setup(...)', { o })
-end
-
-T['M.names()']['lists pinned projects first'] = function()
-  setup_pinned(
-    function(root) return { { name = 'pin', path = root .. '/elsewhere' } } end
-  )
-  eq(
-    child.lua_get('_G.projects.names()'),
-    { 'pin', 'alpha', 'beta', 'gamma', 'delta' }
-  )
-end
-
-T['M.names()']['skips a stored path that is already pinned'] = function()
-  setup_pinned(
-    function(root) return { { name = 'pinned-beta', path = root .. '/beta' } } end
-  )
-  eq(
-    child.lua_get('_G.projects.names()'),
-    { 'pinned-beta', 'alpha', 'gamma', 'delta' }
-  )
-end
-
-T['M.names()']['is empty without a store file'] = function()
-  child.lua(
-    'require("huey.projects").setup(...)',
-    { { store = vim.fn.tempname(), pinned = {} } }
-  )
-  eq(child.lua_get('require("huey.projects").names()'), {})
+T['M.list()']['is empty without a store file'] = function()
+  child.lua('require("huey.projects").setup(...)', { { store = vim.fn.tempname() } })
+  eq(child.lua_get('require("huey.projects").list()'), {})
 end
 
 T['M.add()'] = new_set()
@@ -270,7 +219,7 @@ T['M.add()']['appends the folder to the store'] = function()
   vim.fn.mkdir(root .. '/new', 'p')
   eq(child.lua_get('_G.projects.add(...)', { root .. '/new' }), 'new')
   eq(
-    child.lua_get('_G.projects.names()'),
+    names(),
     { 'alpha', 'beta', 'gamma', 'delta', 'new' }
   )
   eq(stored(root)[5], { name = 'new', path = root .. '/new' })
@@ -298,7 +247,7 @@ T['M.add()']['sees projects another server added'] = function()
   local list = stored(root)
   list[#list + 1] = { name = 'elsewhere', path = root .. '/elsewhere' }
   vim.fn.writefile({ vim.json.encode(list) }, root .. '/projects.json')
-  eq(child.lua_get('_G.projects.names()')[5], 'elsewhere')
+  eq(names()[5], 'elsewhere')
 end
 
 T['M.remove()'] = new_set()
@@ -306,7 +255,7 @@ T['M.remove()'] = new_set()
 T['M.remove()']['drops the project from the store, not from disk'] = function()
   local root = setup_ws({})
   eq(child.lua_get([[_G.projects.remove('beta')]]), true)
-  eq(child.lua_get('_G.projects.names()'), { 'alpha', 'gamma', 'delta' })
+  eq(names(), { 'alpha', 'gamma', 'delta' })
   eq(#stored(root), 3)
   eq(vim.fn.isdirectory(root .. '/beta'), 1)
 end
@@ -327,27 +276,24 @@ T['M.remove()']['refuses the project this nvim is in'] = function()
   child.lua('_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end')
   eq(child.lua_get([[_G.projects.remove('beta')]]), vim.NIL)
   eq(#stored(root), 4)
-  eq(child.lua_get('_G.notes'), { "projects: can't remove beta: this nvim is in it" })
+  eq(child.lua_get('_G.notes'), { "projects: can't remove beta: this nvim is in it. Connect to another project first" })
 end
 
-T['M.remove()']['refuses a pinned project'] = function()
-  setup_pinned(function(root) return { { name = 'pinned', path = root .. '/alpha' } } end)
-  child.lua('_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end')
-  eq(child.lua_get([[_G.projects.remove('pinned')]]), vim.NIL)
-  eq(child.lua_get('_G.projects.names()')[1], 'pinned')
-  eq(child.lua_get('_G.notes'), { "projects: 'pinned' is pinned" })
+T['M.current()'] = new_set()
+
+--- A field of `M.current()`, or vim.NIL outside a project.
+local current = function(field)
+  return child.lua_get(('(_G.projects.current() or {}).%s'):format(field))
 end
 
-T['M.current_index()'] = new_set()
-
-T['M.current_index()']['resolves cwd to its position'] = function()
-  setup_ws({}, 'gamma')
-  eq(child.lua_get('_G.projects.current_index()'), 3)
+T['M.current()']['resolves cwd to its project'] = function()
+  local root = setup_ws({}, 'gamma')
+  eq(child.lua_get('_G.projects.current()'), { index = 3, name = 'gamma', path = root .. '/gamma' })
 end
 
-T['M.current_index()']['is nil outside any project'] = function()
+T['M.current()']['is nil outside any project'] = function()
   setup_ws({}, 'elsewhere')
-  eq(child.lua_get('_G.projects.current_index()'), vim.NIL)
+  eq(child.lua_get('_G.projects.current()'), vim.NIL)
 end
 
 T['M.quit()'] = new_set()
@@ -415,22 +361,23 @@ T['M.quit()']['lands on the first running from an nvim that is no server'] = fun
   eq(stop_current(), { true })
 end
 
-T['M.current_index()']['is its own project in any cwd'] = function()
+T['M.current()']['is its own project in any cwd'] = function()
   local root = setup_live()
   child_listen_as(root, 'beta')
   child.fn.chdir(root .. '/elsewhere')
-  eq(child.lua_get('_G.projects.current_index()'), 2)
-  eq(child.lua_get('_G.projects.current_name()'), 'beta')
+  eq(current('index'), 2)
+  eq(current('name'), 'beta')
 end
 
-T['M.current_index()']['resolves a cwd in a workspace of the project'] = function()
+T['M.current()']['resolves a cwd in a workspace of the project'] = function()
   local root = new_projects()
   local o = setup_opts(root)
   o.workspace_dir = root .. '/workspaces'
   vim.fn.mkdir(o.workspace_dir .. '/gamma/feature', 'p')
   child.lua('_G.projects = require("huey.projects"); _G.projects.setup(...)', { o })
   child.fn.chdir(o.workspace_dir .. '/gamma/feature')
-  eq(child.lua_get('_G.projects.current_index()'), 3)
+  eq(current('index'), 3)
+  eq(current('workspace'), 'feature')
 end
 
 --- Like `setup_ws()`, with `alpha` at a jj repo that has workspaces `one` and
@@ -496,45 +443,41 @@ local setup_git = function()
   return root, repo
 end
 
-T['M.current_workspace()'] = new_set()
-
-T['M.current_workspace()']['is default in the project folder'] = function()
+T['M.current()']['workspace']['is default in the project folder'] = function()
   local _, repo = setup_jj()
   child.fn.chdir(repo)
-  eq(child.lua_get('_G.projects.current_workspace()'), 'default')
+  eq(current('workspace'), 'default')
 end
 
-T['M.current_workspace()']['names the workspace cwd is in'] = function()
+T['M.current()']['workspace']['names the workspace cwd is in'] = function()
   local root = setup_jj()
   child.fn.chdir(root .. '/workspaces/alpha/two')
-  eq(child.lua_get('_G.projects.current_workspace()'), 'two')
+  eq(current('workspace'), 'two')
 end
 
-T['M.current_workspace()']['is the one this server serves, whatever cwd'] = function()
+T['M.current()']['workspace']['is the one this server serves, whatever cwd'] = function()
   local root, repo = setup_jj()
   child_listen_as(root, 'alpha/two')
   child.fn.chdir(repo)
-  eq(child.lua_get('_G.projects.current_workspace()'), 'two')
-  eq(child.lua_get('_G.projects.current_label()'), 'alpha/two')
+  eq(current('workspace'), 'two')
 end
 
-T['M.current_workspace()']['is nil for the server of a project in no repo'] = function()
+T['M.current()']['workspace']['is nil for the server of a project in no repo'] = function()
   local root = setup_jj()
   child_listen_as(root, 'beta')
-  eq(child.lua_get('_G.projects.current_workspace()'), vim.NIL)
-  eq(child.lua_get('_G.projects.current_label()'), 'beta')
+  eq(current('workspace'), vim.NIL)
 end
 
-T['M.current_workspace()']['is nil in a project in no repo'] = function()
+T['M.current()']['workspace']['is nil in a project in no repo'] = function()
   local root = setup_jj()
   child.fn.chdir(root .. '/beta')
-  eq(child.lua_get('_G.projects.current_workspace()'), vim.NIL)
+  eq(current('workspace'), vim.NIL)
 end
 
-T['M.current_workspace()']['is nil outside any project'] = function()
+T['M.current()']['workspace']['is nil outside any project'] = function()
   local root = setup_jj()
   child.fn.chdir(root .. '/elsewhere')
-  eq(child.lua_get('_G.projects.current_workspace()'), vim.NIL)
+  eq(current('workspace'), vim.NIL)
 end
 
 T['M.ensure()'] = new_set()
@@ -591,12 +534,12 @@ T['M.stop()']['stops one workspace server, or every one of a project'] = functio
   start_server(root, 'beta')
   start_server(root, 'beta/feature')
   start_server(root, 'beta/zed')
-  child.cmd('ProjectStop beta/feature')
+  child.cmd('HueyProjectStop beta/feature')
   eq(child.lua_get('_G.projects.servers()'), {
     { project = 'beta', workspace = 'default' },
     { project = 'beta', workspace = 'zed' },
   })
-  child.cmd('ProjectStop beta')
+  child.cmd('HueyProjectStop beta')
   eq(child.lua_get('_G.projects.servers()'), {})
 end
 
@@ -663,7 +606,7 @@ T['M.remove_workspace()']['refuses the workspace this nvim is in'] = function()
   child.fn.chdir(root .. '/workspaces/alpha/one')
   eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), vim.NIL)
   eq(jj_workspaces(repo), { 'default', 'one', 'two' })
-  eq(child.lua_get('_G.notes'), { "projects: can't remove alpha/one: this nvim is in it" })
+  eq(child.lua_get('_G.notes'), { "projects: can't remove alpha/one: this nvim is in it. Connect to another workspace first" })
 end
 
 T['M.remove_workspace()']['refuses a workspace the project does not have'] = function()
@@ -692,216 +635,131 @@ T['M.pick()']['lists every workspace of every project'] = function()
   eq(connected(), { 'alpha/one' })
 end
 
-T['M.collect()'] = new_set()
-
-T['M.collect()']['gathers from running servers in configured order'] = function()
-  local root = setup_live()
-  -- started out of order on purpose
-  start_server(root, 'delta')
-  start_server(root, 'beta/feature')
-  start_server(root, 'beta')
-  eq(child.lua_get('_G.projects.collect("return vim.g.tag")'), {
-    { project = 'beta', workspace = 'default', result = 'beta' },
-    { project = 'beta', workspace = 'feature', result = 'beta/feature' },
-    { project = 'delta', workspace = 'default', result = 'delta' },
-  })
-end
-
-T['M.collect()']['passes args to the chunk'] = function()
-  local root = setup_live()
-  start_server(root, 'beta')
-  eq(
-    child.lua_get([[_G.projects.collect('return vim.g.tag .. ...', { '!' })]]),
-    { { project = 'beta', workspace = 'default', result = 'beta!' } }
-  )
-end
-
-T['M.collect()']['runs in-process for its own project'] = function()
-  local root = setup_live()
-  child_listen_as(root, 'alpha')
-  child.g.tag = 'child'
-  start_server(root, 'gamma')
-  eq(child.lua_get('_G.projects.collect("return vim.g.tag")'), {
-    { project = 'alpha', workspace = 'default', result = 'child' },
-    { project = 'gamma', workspace = 'default', result = 'gamma' },
-  })
-end
-
 -- Real terminal buffers ('buftype' cannot be set to 'terminal' by hand), with
--- `HueyTerm` stubbed to read icons from `_G.icons` and bots from `_G.bots` so a
--- test can change them.
-local add_bot_code = [[
-  local icon, title, bot = ...
+-- `HueyTerm` stubbed to read icons from `_G.icons` and agents from
+-- `_G.agents` so a test can change them.
+local add_term_code = [[
+  local icon, title, agent = ...
   -- nil args before a non-nil one arrive over RPC as vim.NIL
   if icon == vim.NIL then icon = nil end
   if title == vim.NIL then title = nil end
-  _G.icons, _G.bots = _G.icons or {}, _G.bots or {}
+  _G.icons, _G.agents = _G.icons or {}, _G.agents or {}
   _G.HueyTerm = _G.HueyTerm or {
     get_icon = function(b) return _G.icons[b] end,
-    is_bot = function(b) return _G.bots[b] == true end,
+    get_status = function() end,
+    is_agent = function(b) return _G.agents[b] == true end,
   }
   vim.cmd.enew()
   vim.fn.jobstart({ 'sleep', '30' }, { term = true })
   local b = vim.api.nvim_get_current_buf()
   _G.icons[b] = icon
-  _G.bots[b] = bot
+  _G.agents[b] = agent
   if title then vim.b[b].term_title = title end
   return { bufnr = b, name = vim.api.nvim_buf_get_name(b) }
 ]]
 
 --- Adds a terminal to server `chan` (or the child when nil) with status `icon`
---- (none when nil) and, when given, terminal `title`. `bot` marks it as having
---- reported progress before.
+--- (none when nil) and, when given, terminal `title`. `agent` marks it as
+--- having reported a status before.
 --- @return { bufnr: integer, name: string }
-local add_bot = function(chan, icon, title, bot)
+local add_term = function(chan, icon, title, agent)
   if chan then
-    return vim.rpcrequest(chan, 'nvim_exec_lua', add_bot_code, { icon, title, bot })
+    return vim.rpcrequest(chan, 'nvim_exec_lua', add_term_code, { icon, title, agent })
   end
-  return child.lua(add_bot_code, { icon, title, bot })
+  return child.lua(add_term_code, { icon, title, agent })
 end
 
-local set_icon = function(chan, bufnr, icon)
-  vim.rpcrequest(
-    chan,
-    'nvim_exec_lua',
-    '_G.icons[...] = select(2, ...)',
-    { bufnr, icon }
+--- Agents `M.agents()` lists in the server labelled `label`.
+local agents_of = function(label)
+  local name, ws = label:match('^[^/]+'), label:match('/(.+)$') or 'default'
+  return child.lua_get(
+    'vim.tbl_filter(function(g) return g.workspace == select(2, ...) end, _G.projects.agents((...)))',
+    { name, ws }
   )
 end
 
---- Text after the icon and project of every row the picker was given.
-local row_details = function()
-  return child.lua_get([[vim.tbl_map(
-    function(i) return i.text:match('^%S+%s+%S+%s+(.*)$') end,
-    _G.source.items
-  )]])
+--- `{ project, terminal name }` of every agent `M.agents()` lists.
+local listed = function()
+  return child.lua_get('vim.tbl_map(function(g) return { g.project, g.text } end, _G.projects.agents())')
 end
 
---- Leading icon of every row the picker was given, in order.
-local row_icons = function()
-  return child.lua_get([[vim.tbl_map(
-    function(i) return i.text:match('^(%S+)') end,
-    _G.source.items
-  )]])
-end
+T['M.agents()'] = new_set()
 
-T['M.pick_bots()'] = new_set()
-
-T['M.pick_bots()']['lists terminals with a status from every running project'] = function()
+T['M.agents()']['lists terminals with a status from every running project'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
   local delta = start_server(root, 'delta')
-  local working = add_bot(delta, '∿')
-  add_bot(beta, nil) -- a terminal with no status
-  local waiting = add_bot(beta, '⏸')
-  child.lua('_G.projects.pick_bots()')
-  eq(picked(), { { 'beta', waiting.name }, { 'delta', working.name } })
-  eq(row_icons(), { '⏸', '∿' })
-  eq(child.lua_get('_G.source.items[1].text'):match('^%S+%s+(%S+)'), 'beta')
+  local working = add_term(delta, '∿')
+  add_term(beta, nil) -- a terminal with no status
+  local waiting = add_term(beta, '⏸')
+  eq(listed(), { { 'beta', waiting.name }, { 'delta', working.name } })
+  eq(child.lua_get('vim.tbl_map(function(g) return g.icon end, _G.projects.agents())'), { '⏸', '∿' })
 end
 
-T['M.pick_bots()']['lists a bot with no status as idle'] = function()
+T['M.agents()']['lists an agent with no status as idle'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local working = add_bot(beta, '●', nil, true)
-  local idle = add_bot(beta, nil, nil, true) -- it reported state 0
-  child.lua('_G.projects.pick_bots()')
-  eq(picked(), { { 'beta', working.name }, { 'beta', idle.name } })
-  eq(row_icons(), { '●', '·' })
+  add_term(beta, '●', nil, true)
+  add_term(beta, nil, nil, true) -- it cleared its state
+  eq(child.lua_get('vim.tbl_map(function(g) return g.icon end, _G.projects.agents())'), { '●', '·' })
 end
 
-T['M.pick_bots()']['shows the terminal title without its state glyph'] = function()
+T['M.agents()']['shows the terminal title without its state glyph'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  add_bot(beta, '∿', '◐ pick_bots in project init.lua')
-  add_bot(beta, '⏸', 'plain title')
-  child.lua('_G.projects.pick_bots()')
-  eq(row_details(), { 'pick_bots in project init.lua', 'plain title' })
+  add_term(beta, '∿', '◐ editing init.lua')
+  add_term(beta, '⏸', 'plain title')
+  eq(listed(), { { 'beta', 'editing init.lua' }, { 'beta', 'plain title' } })
 end
 
-T['M.pick_bots()']['falls back to the buffer name without a summary'] = function()
+T['M.agents()']['falls back to the buffer name without a summary'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local untitled = add_bot(beta, '∿') -- title is the default `term://` name
-  local fresh = add_bot(beta, '⏸', '✳ Claude Code')
-  child.lua('_G.projects.pick_bots()')
-  eq(row_details(), { untitled.name, fresh.name })
+  local untitled = add_term(beta, '∿') -- title is the default `term://` name
+  local fresh = add_term(beta, '⏸', '✳ Claude Code')
+  eq(listed(), { { 'beta', untitled.name }, { 'beta', fresh.name } })
 end
 
-T['M.pick_bots()']['skips a server without HueyTerm'] = function()
+T['M.agents()']['skips a server without HueyTerm'] = function()
   local root = setup_live()
   start_server(root, 'beta') -- `--clean`, so no HueyTerm
   local delta = start_server(root, 'delta')
-  local bot = add_bot(delta, '∿')
-  child.lua('_G.projects.pick_bots()')
-  eq(picked(), { { 'delta', bot.name } })
+  local term = add_term(delta, '∿')
+  eq(listed(), { { 'delta', term.name } })
 end
 
-T['M.pick_bots()']['refreshes rows while open, only on change'] = function()
+T['M.agents()']['passes them to on_done without waiting'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local bot = add_bot(beta, '∿')
-  child.lua([[
-    _G.MiniPick.is_picker_active = function() return true end
-    _G.set_items = {}
-    _G.MiniPick.set_picker_items = function(items) table.insert(_G.set_items, items) end
-    _G.projects.pick_bots()
-  ]])
-  -- nothing changed: no reset of the picker
-  vim.uv.sleep(1500)
-  eq(child.lua_get('#_G.set_items'), 0)
-
-  set_icon(beta, bot.bufnr, '⏸')
-  eq(child.wait_for('#_G.set_items == 1'), true)
-  eq(child.lua_get('_G.set_items[1][1].text'):match('^%S+'), '⏸')
-
-  child.api.nvim_exec_autocmds('User', { pattern = 'MiniPickStop' })
-  set_icon(beta, bot.bufnr, '●')
-  vim.uv.sleep(1500)
-  eq(child.lua_get('#_G.set_items'), 1)
+  local term = add_term(beta, '∿')
+  child.lua('_G.got = nil; _G.projects.agents(nil, function(a) _G.got = a end)')
+  eq(child.wait_for('_G.got ~= nil'), true)
+  eq(child.lua_get('vim.tbl_map(function(g) return g.bufnr end, _G.got)'), { term.bufnr })
 end
 
-T['M.pick_bots()']['opens a remote terminal in its server, then connects'] = function()
+T['M.open_agent()'] = new_set()
+
+T['M.open_agent()']['shows a remote terminal in its server, then connects'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local first = add_bot(beta, '∿')
-  add_bot(beta, '⏸') -- now current in beta
-  child.lua('_G.projects.pick_bots()')
-  choose(first.name)
+  local first = add_term(beta, '∿')
+  add_term(beta, '⏸') -- now current in beta
+  child.lua('_G.projects.open_agent(...)', { 'beta', 'default', first.bufnr })
   eq(vim.rpcrequest(beta, 'nvim_get_current_buf'), first.bufnr)
   eq(connected(), { 'beta' })
 end
 
-T['M.pick_bots()']['labels and connects to a workspace server'] = function()
-  local root = setup_live()
-  local feature = start_server(root, 'beta/feature')
-  local bot = add_bot(feature, '∿')
-  child.lua('_G.projects.pick_bots()')
-  eq(child.lua_get('_G.source.items[1].text'):match('^%S+%s+(%S+)'), 'beta/feature')
-  choose(bot.name)
-  eq(connected(), { 'beta/feature' })
-end
-
-T['M.pick_bots()']['opens a local terminal without connecting'] = function()
+T['M.open_agent()']['shows a local terminal without connecting'] = function()
   local root = setup_live()
   child_listen_as(root, 'alpha')
-  local here = add_bot(nil, '∿')
+  local here = add_term(nil, '∿')
   child.cmd('enew')
-  child.lua('_G.projects.pick_bots()')
-  choose(here.name)
+  child.lua('_G.projects.open_agent(...)', { 'alpha', 'default', here.bufnr })
   eq(child.api.nvim_get_current_buf(), here.bufnr)
   eq(connected(), {})
 end
 
 T['M.add_agent()'] = new_set()
-
---- Agents `M.agents()` lists in the server labelled `label`.
-local agents_of = function(label)
-  return child.lua_get(
-    '_G.projects.agents(...)',
-    { label:match('^[^/]+'), label:match('/(.+)$') or 'default' }
-  )
-end
 
 T['M.add_agent()']['starts a terminal in a workspace server, leaving its UI be'] = function()
   local root = setup_live()
@@ -924,7 +782,9 @@ T['M.add_agent()']['starts a terminal in a workspace server, leaving its UI be']
     },
   })
   eq(
-    child.wait_for(([[_G.projects.agent_lines('beta', 'feature', %d)[1] == 'fix the bug']]):format(buf)),
+    vim.wait(5000, function()
+      return vim.rpcrequest(feature, 'nvim_buf_get_lines', buf, 0, 1, false)[1] == 'fix the bug'
+    end, 50),
     true
   )
 end
@@ -956,7 +816,7 @@ end
 T['M.add_agent()']['reports the status of the agent'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local bot = add_bot(beta, '⏸')
+  local bot = add_term(beta, '⏸')
   vim.rpcrequest(beta, 'nvim_exec_lua', [[
     local buf = ...
     _G.HueyTerm.get_status = function(b)
@@ -974,7 +834,7 @@ end
 T['M.add_agent()']['leaves out nvim-run terminals'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local bot = add_bot(beta, '∿')
+  local bot = add_term(beta, '∿')
   vim.rpcrequest(beta, 'nvim_exec_lua', 'vim.b[...].nvim_run = { argv = { "make" } }', { bot.bufnr })
   eq(agents_of('beta'), {})
 end
@@ -984,12 +844,12 @@ T['M.add_agent()']['drops an agent whose process exited'] = function()
   local beta = start_server(root, 'beta')
   local buf = child.lua_get([[_G.projects.add_agent('beta', 'default', 'fix it')]])
   vim.rpcrequest(beta, 'nvim_exec_lua', 'vim.fn.jobstop(vim.bo[...].channel)', { buf })
-  eq(child.wait_for([[#_G.projects.agents('beta', 'default') == 0]]), true)
+  eq(child.wait_for([[#_G.projects.agents('beta') == 0]]), true)
 end
 
 T['M.add_agent()']['takes a function from the prompt to the command'] = function()
   local root = setup_live()
-  start_server(root, 'beta')
+  local beta = start_server(root, 'beta')
   child.lua([[
     _G.projects.setup(vim.tbl_extend('force', HueyProjects.config, {
       agent_cmd = function(p) return { 'sh', '-c', 'echo "flag:$1"; sleep 30', 'sh', p } end,
@@ -997,7 +857,9 @@ T['M.add_agent()']['takes a function from the prompt to the command'] = function
   ]])
   local buf = child.lua_get([[_G.projects.add_agent('beta', 'default', 'fix it')]])
   eq(
-    child.wait_for(([[_G.projects.agent_lines('beta', 'default', %d)[1] == 'flag:fix it']]):format(buf)),
+    vim.wait(5000, function()
+      return vim.rpcrequest(beta, 'nvim_buf_get_lines', buf, 0, 1, false)[1] == 'flag:fix it'
+    end, 50),
     true
   )
   eq(agents_of('beta')[1].prompt, 'fix it')
@@ -1017,7 +879,7 @@ end
 T['M.add_agent()']['shows the title the status reports over the terminal title'] = function()
   local root = setup_live()
   local beta = start_server(root, 'beta')
-  local bot = add_bot(beta, '∿', '✳ Terminal title')
+  local bot = add_term(beta, '∿', '✳ Terminal title')
   vim.rpcrequest(beta, 'nvim_exec_lua', [[
     local buf = ...
     _G.HueyTerm.get_status = function(b)
@@ -1069,9 +931,7 @@ T['M.remove_agent()']['deletes a terminal shown behind a focused float'] = funct
   eq(child.api.nvim_get_current_win(), float)
 end
 
-T['M.all_agents()'] = new_set()
-
-T['M.all_agents()']['lists agents of every running server, or of one project'] = function()
+T['M.agents()']['lists agents of every running server, or of one project'] = function()
   local root = setup_live()
   child_listen_as(root, 'alpha')
   start_server(root, 'beta')
@@ -1083,12 +943,12 @@ T['M.all_agents()']['lists agents of every running server, or of one project'] =
   local where = function(list)
     return vim.tbl_map(function(g) return { g.project, g.workspace, g.bufnr, g.text } end, list)
   end
-  eq(where(child.lua_get('_G.projects.all_agents()')), {
+  eq(where(child.lua_get('_G.projects.agents()')), {
     { 'alpha', 'default', a, 'one' },
     { 'beta', 'feature', f, 'two' },
     { 'delta', 'default', d, 'three' },
   })
-  eq(where(child.lua_get([[_G.projects.all_agents('beta')]])), {
+  eq(where(child.lua_get([[_G.projects.agents('beta')]])), {
     { 'beta', 'feature', f, 'two' },
   })
 end
@@ -1124,13 +984,6 @@ T['git']['workspaces() lists the worktrees, default first'] = function()
   })
 end
 
-T['git']['vcs = {} gives no workspaces'] = function()
-  setup_git()
-  child.lua([[_G.projects.setup(vim.tbl_extend('force', HueyProjects.config, { vcs = {} }))]])
-  eq(child.lua_get([[_G.projects.vcs('alpha')]]), vim.NIL)
-  eq(child.lua_get([[_G.projects.workspaces('alpha')]]), vim.NIL)
-end
-
 T['git']['add_workspace() makes a worktree on a new branch'] = function()
   local root, repo = setup_git()
   local path = root .. '/workspaces/alpha/fix the bug'
@@ -1161,7 +1014,7 @@ T['git']['remove_workspace() refuses a worktree with changes'] = function()
   vim.fn.writefile({ 'new' }, root .. '/workspaces/alpha/one/b.txt')
   eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), vim.NIL)
   eq(git_worktrees(repo), { 'default', 'one', 'two' })
-  eq(child.lua_get('_G.notes'), { "projects: can't remove alpha/one: it has uncommitted changes" })
+  eq(child.lua_get('_G.notes'), { "projects: can't remove alpha/one: it has uncommitted changes. Commit or stash them first" })
 end
 
 T['git']['remove_workspace() prunes a worktree whose folder is gone'] = function()
@@ -1172,21 +1025,19 @@ T['git']['remove_workspace() prunes a worktree whose folder is gone'] = function
   eq(child.lua_get('_G.notes'), {})
 end
 
-T['git']['current_workspace() works in a git repo'] = function()
+T['git']['current() finds the workspace in a git repo'] = function()
   local root, repo = setup_git()
   child.fn.chdir(repo)
-  eq(child.lua_get('_G.projects.current_workspace()'), 'default')
+  eq(current('workspace'), 'default')
   child.fn.chdir(root .. '/workspaces/alpha/two')
-  eq(child.lua_get('_G.projects.current_workspace()'), 'two')
+  eq(current('workspace'), 'two')
 end
 
-T['git']['a colocated jj repo uses jj, unless vcs puts git first'] = function()
+T['git']['a colocated jj repo uses jj'] = function()
   helpers.skip_if_no_jj()
-  local root, repo = setup_git()
+  local _, repo = setup_git()
   helpers.jj(repo, 'git', 'init', '--colocate')
   eq(child.lua_get([[_G.projects.vcs('alpha')]]), 'jj')
-  child.lua([[_G.projects.setup(vim.tbl_extend('force', HueyProjects.config, { vcs = { 'git', 'jj' } }))]])
-  eq(child.lua_get([[_G.projects.vcs('alpha')]]), 'git')
 end
 
 return T
