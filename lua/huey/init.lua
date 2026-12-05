@@ -1,0 +1,50 @@
+--- *huey* Manage agents, workspaces and nvim servers
+---
+--- MIT License Copyright (c) 2026 Paul Fesenmeier
+---
+--- ==============================================================================
+---
+--- Huey is a collection of independent modules, in the style of 'mini.nvim'.
+--- Each one is set up on its own with `require('huey.<name>').setup()`, and
+--- none of them creates mappings. A workspace is an nvim server whose cwd is a
+--- jj workspace of a project.
+---
+--- Not supported on Windows. Agent status travels as OSC 7501 through the
+--- terminal, and ConPTY, which nvim's terminal runs on there, drops it.
+---
+--- # Modules ~
+---
+--- - |huey.projects|  - one nvim server per jj workspace, moved between with the
+---                     built-in `:connect`. The workspace module.
+--- - |huey.explorer|  - floating panes of projects, workspaces and agents, edited
+---                     like 'mini.files'. Uses |huey.projects|.
+--- - |huey.term|      - agent status from OSC 7501 in terminal buffers.
+--- - |huey.termlink|  - clickable OSC 8 links in terminal buffers.
+---
+--- # Dependencies ~
+---
+--- Needs Neovim 0.12 or later (`:connect`). Needs no other plugin: 'mini.pick'
+--- is used for the pickers when it is set up, and |vim.ui.select()| otherwise.
+---
+--- Between modules:
+--- - |huey.explorer| requires |huey.projects|.
+--- - |huey.projects| and |huey.explorer| show an agent's state only when
+---   |huey.term| is set up in the server it runs in.
+--- - |huey.term| and |huey.termlink| need no other huey module.
+---
+--- Programs, all optional:
+--- - `jj`: workspaces. Without it a project is only its `default` workspace.
+--- - `fd`: the folder list of |HueyProjects.pick_add()|.
+--- - `jjui`: `J` in the explorer.
+---
+--- # Setup ~
+---
+--- With |vim.pack|: >lua
+---   vim.pack.add({ 'https://github.com/pfesenmeier/huey' })
+---   require('huey.projects').setup()
+---   require('huey.term').setup()
+---   require('huey.termlink').setup()
+--- <
+
+-- This file only holds the docs for 'doc/huey.txt'
+return {}
