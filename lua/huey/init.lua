@@ -1,0 +1,58 @@
+--- *huey* Manage agents, workspaces and nvim servers
+---
+--- MIT License Copyright (c) 2026 Paul Fesenmeier
+---
+--- ==============================================================================
+---
+--- Huey is a collection of independent modules, in the style of 'mini.nvim'.
+--- Each one is set up on its own with `require('huey.<name>').setup()`, and
+--- none of them creates mappings. A workspace is an nvim server whose cwd is a
+--- jj workspace of a project.
+---
+--- # Modules ~
+---
+--- - |huey.projects|  - one nvim server per jj workspace, moved between with the
+---                     built-in `:connect`. The workspace module.
+--- - |huey.explorer|  - floating panes of projects, workspaces and agents, edited
+---                     like 'mini.files'. Uses |huey.projects|.
+--- - |huey.term|      - agent status from OSC 7501 in terminal buffers.
+--- - |huey.termlink|  - clickable OSC 8 links in terminal buffers.
+--- - |huey.hub|       - every agent of every nvim in one place, plus the `huey`
+---                     command line tool (`bin/huey`). Uses |huey.term|.
+--- - |huey.prs|       - open pull requests of every project. Uses |huey.projects|.
+--- - |huey.jj|        - jj hunks picker, 'mini.diff' source and `:Jj` command.
+---
+--- # Dependencies ~
+---
+--- Needs Neovim 0.12 or later (`:connect`).
+---
+--- Between modules:
+--- - |huey.explorer| and |huey.prs| require |huey.projects|.
+--- - |huey.hub| sends what |huey.term| reads; without it there is nothing to send.
+--- - |huey.projects| and |huey.explorer| show an agent's state only when
+---   |huey.term| is set up in the server it runs in.
+--- - |huey.term|, |huey.termlink| and |huey.jj| need no other huey module.
+---
+--- Outside huey, all optional:
+--- - 'mini.pick': the pickers of |huey.projects| and |huey.jj|.
+--- - 'mini.bracketed': |HueyProjects.workspace_bracketed()|.
+--- - 'mini.diff', 'mini.extra': |huey.jj|.
+--- - `jj`: workspaces. Without it a project is only its `default` workspace.
+--- - `fd`: |HueyProjects.pick_add()|.
+--- - `jjui`: `J` in the explorer.
+--- - `gh`, `az`: |huey.prs|.
+---
+--- # Setup ~
+---
+--- With |vim.pack|: >lua
+---   vim.pack.add({ 'https://github.com/pfesenmeier/huey' })
+---   require('huey.projects').setup()
+---   require('huey.term').setup()
+---   require('huey.termlink').setup()
+---   require('huey.hub.client').setup()
+---   require('huey.prs').setup()
+---   require('huey.jj').setup()
+--- <
+
+-- This file only holds the docs for 'doc/huey.txt'
+return {}
