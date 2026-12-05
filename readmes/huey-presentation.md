@@ -22,6 +22,8 @@ page for installation, dependencies and common design principles.
 - Toggle the window: it comes back on the slide you left.
 - Each slide is read from disk when it is shown, so edits made while
   presenting appear the next time you land on it.
+- Front matter per slide, left out of what is shown. `center: true`
+  centers the slide in the window. See [Front matter](#front-matter).
 - Slides use the `markdown` filetype, so its highlighting and any Markdown
   renderer you have apply.
 
@@ -30,6 +32,30 @@ page for installation, dependencies and common design principles.
 | Command | Action |
 | --- | --- |
 | `:HueyPresentation [dir]` | Toggle the presentation of `dir`, of `dir` from the config, or of the current directory |
+
+## Front matter
+
+A slide can start with front matter between `---` lines:
+
+```markdown
+---
+center: true
+---
+
+# Huey
+
+Agents side by side
+```
+
+- `center: true` centers each line across the window and, when it fits, the
+  whole slide up and down. A fenced code block moves as one, so it stays
+  aligned. `center: false` shows the slide as written. Without the key,
+  `center` from the config applies.
+- Only one-line `key: value` pairs are read, not full YAML. Other keys are
+  ignored, so front matter written for other tools does no harm.
+- Centering is virtual text: the buffer holds the slide as written. Widths are
+  measured before Markdown is concealed, so a line with concealed markup sits
+  a little left of center.
 
 ## Installation
 
@@ -51,6 +77,9 @@ vim.keymap.set('n', '<Leader>tp', function() HueyPresentation.toggle() end,
 {
   -- Folder of slides; nil for the current directory
   dir = nil,
+
+  -- Center slides whose front matter has no `center`
+  center = false,
 
   -- Keys in the presentation window
   mappings = {

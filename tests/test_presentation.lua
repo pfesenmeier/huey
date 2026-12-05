@@ -263,4 +263,102 @@ T['window']['has a border even without winborder'] = function()
   eq(type(child.api.nvim_win_get_config(0).border), 'table')
 end
 
+T['front matter'] = new_set()
+
+--- Inline padding per buffer line (0 for none) and the filler lines above
+--- the first line.
+local layout = function()
+  return child.lua([[
+    local H = HueyPresentation.H
+    local pads, fill = {}, 0
+    for i = 1, vim.api.nvim_buf_line_count(H.state.buf) do
+      pads[i] = 0
+    end
+    local marks = vim.api.nvim_buf_get_extmarks(H.state.buf, H.ns, 0, -1, { details = true })
+    for _, m in ipairs(marks) do
+      local d = m[4]
+      if d.virt_text then pads[m[2] + 1] = #d.virt_text[1][1] end
+      if d.virt_lines then fill = #d.virt_lines end
+    end
+    return { pads = pads, fill = fill }
+  ]])
+end
+
+local center_deck = function(slide)
+  setup({ window = { width = 40, height = 20 } })
+  return new_deck({ ['01.md'] = slide })
+end
+
+T['front matter']['is not shown and is in get_state()'] = function()
+  open(new_deck({ ['01.md'] = { '---', 'center: true', 'title: "Huey"', '---', '# Hi' } }))
+  eq(child.get_lines(), { '# Hi' })
+  eq(child.lua_get('HueyPresentation.get_state().meta'), { center = true, title = 'Huey' })
+end
+
+T['front matter']['reads true and false words'] = function()
+  local parse = function(lines) return child.lua_get('HueyPresentation.H.parse_front_matter(...)', { lines }) end
+  eq(parse({ '---', 'a: yes', 'b: Off', "c: 'x'", 'd: 1', '...' }), { a = true, b = false, c = 'x', d = '1' })
+end
+
+T['front matter']['needs a closing line and the first line'] = function()
+  open(new_deck({ ['01.md'] = { '---', 'center: true', '# Hi' } }))
+  eq(child.get_lines(), { '---', 'center: true', '# Hi' })
+  eq(child.lua_get('HueyPresentation.get_state().meta'), {})
+
+  child.lua('HueyPresentation.close()')
+  open(new_deck({ ['01.md'] = { '# Hi', '---', 'center: true', '---' } }))
+  eq(child.get_lines(), { '# Hi', '---', 'center: true', '---' })
+end
+
+T['front matter']['center: true centers each line and the slide'] = function()
+  open(center_deck({ '---', 'center: true', '---', '# Hi', '', 'Hello there' }))
+  local width = child.api.nvim_win_get_width(0)
+  local height = child.api.nvim_win_get_height(0)
+  eq(layout(), {
+    pads = { math.floor((width - 4) / 2), 0, math.floor((width - 11) / 2) },
+    fill = math.floor((height - 3) / 2),
+  })
+  eq(child.fn.winsaveview().topfill, math.floor((height - 3) / 2))
+end
+
+T['front matter']['keeps a code block aligned'] = function()
+  open(center_deck({ '---', 'center: true', '---', '```lua', 'local x = 1', 'x = x + 100', '```' }))
+  local pad = math.floor((child.api.nvim_win_get_width(0) - 11) / 2)
+  eq(layout().pads, { pad, pad, pad, pad })
+end
+
+T['front matter']['without center, slides are shown as written'] = function()
+  open(center_deck({ '# Hi' }))
+  eq(layout(), { pads = { 0 }, fill = 0 })
+end
+
+T['front matter']['center in the config is the default'] = function()
+  setup({ center = true, window = { width = 40, height = 20 } })
+  local dir = new_deck({ ['01.md'] = { '# Hi' }, ['02.md'] = { '---', 'center: false', '---', '# Hi' } })
+  open(dir)
+  eq(layout().pads[1] > 0, true)
+  child.type_keys('l')
+  eq(layout(), { pads = { 0 }, fill = 0 })
+end
+
+T['front matter']['moving between slides centers each anew'] = function()
+  local dir = new_deck({ ['01.md'] = { '---', 'center: true', '---', '# Hi' }, ['02.md'] = { '# Hi' } })
+  open(dir)
+  eq(layout().pads[1] > 0, true)
+  child.type_keys('l')
+  eq(layout(), { pads = { 0 }, fill = 0 })
+  child.type_keys('h')
+  eq(layout().pads[1] > 0, true)
+end
+
+T['front matter']['follows a resize'] = function()
+  setup({ window = { width = 0.5, height = 0.5 } })
+  open(new_deck({ ['01.md'] = { '---', 'center: true', '---', '# Hi' } }))
+  local before = layout().pads[1]
+  child.o.columns = child.o.columns + 40
+  child.api.nvim_exec_autocmds('VimResized', {})
+  eq(layout().pads[1], math.floor((child.api.nvim_win_get_width(0) - 4) / 2))
+  eq(layout().pads[1] > before, true)
+end
+
 return T
