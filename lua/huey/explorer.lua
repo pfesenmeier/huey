@@ -131,10 +131,10 @@
 --- - Rename a line: delete the old workspace and create the new one.
 ---
 --- Agents pane of one workspace:
---- - Add a line: start `agent_cmd` (see |HueyProjects.config|) with the line as
----   its prompt, in a new terminal of that workspace's server, starting the
----   server if needed. What the server shows does not change. The agent is
----   listed with its prompt until it reports a status.
+--- - Add a line: start `agent_cmd` (see |HueyProjects.config|) with the line
+---   as its prompt, in a new terminal of that workspace's server, starting
+---   the server if needed. What the server shows does not change. The agent is listed with its prompt until it reports a
+---   status.
 --- - Delete a line: delete the agent's terminal buffer, which stops it.
 ---
 --- Agent panes that span servers (opened with `<Tab>`) can only stop agents.
@@ -150,8 +150,8 @@
 ---   `blocked(permission)` or `working 40%`, coloured by state.
 --- - How long it has been in that state, and how long it has been running.
 --- - In panes that span workspaces, the workspace it runs in.
---- - What its terminal title says it is working on, else its prompt, else its
----   buffer name.
+--- - What it is working on: the `title` of its status, else its terminal
+---   title, else its prompt, else its buffer name.
 --- - Dimmed: the message it is blocked on, and the prompt it started with
 ---   once that differs from the line.
 ---

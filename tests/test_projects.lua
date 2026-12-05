@@ -987,6 +987,55 @@ T['M.add_agent()']['drops an agent whose process exited'] = function()
   eq(child.wait_for([[#_G.projects.agents('beta', 'default') == 0]]), true)
 end
 
+T['M.add_agent()']['takes a function from the prompt to the command'] = function()
+  local root = setup_live()
+  start_server(root, 'beta')
+  child.lua([[
+    _G.projects.setup(vim.tbl_extend('force', HueyProjects.config, {
+      agent_cmd = function(p) return { 'sh', '-c', 'echo "flag:$1"; sleep 30', 'sh', p } end,
+    }))
+  ]])
+  local buf = child.lua_get([[_G.projects.add_agent('beta', 'default', 'fix it')]])
+  eq(
+    child.wait_for(([[_G.projects.agent_lines('beta', 'default', %d)[1] == 'flag:fix it']]):format(buf)),
+    true
+  )
+  eq(agents_of('beta')[1].prompt, 'fix it')
+end
+
+T['M.add_agent()']['refuses a function that returns no command'] = function()
+  setup_live()
+  child.lua([[
+    _G.projects.setup(vim.tbl_extend('force', HueyProjects.config, { agent_cmd = function() end }))
+    _G.notes = {}
+    vim.notify = function(m) table.insert(_G.notes, m) end
+  ]])
+  eq(child.lua_get([[_G.projects.add_agent('beta', 'default', 'hi')]]), vim.NIL)
+  eq(child.lua_get('_G.notes'), { 'projects: agent_cmd returned no command' })
+end
+
+T['M.add_agent()']['shows the title the status reports over the terminal title'] = function()
+  local root = setup_live()
+  local beta = start_server(root, 'beta')
+  local bot = add_bot(beta, '∿', '✳ Terminal title')
+  vim.rpcrequest(beta, 'nvim_exec_lua', [[
+    local buf = ...
+    _G.HueyTerm.get_status = function(b)
+      if b == buf then return { state = 'working', title = 'Status title', app = 'codex' } end
+    end
+  ]], { bot.bufnr })
+  local g = agents_of('beta')[1]
+  eq({ g.text, g.app }, { 'Status title', 'codex' })
+end
+
+T['M.add_agent()']['ignores a terminal title that is only the program name'] = function()
+  local root = setup_live()
+  local beta = start_server(root, 'beta')
+  local buf = child.lua_get([[_G.projects.add_agent('beta', 'default', 'fix it')]])
+  vim.rpcrequest(beta, 'nvim_exec_lua', 'vim.b[...].term_title = "sh"', { buf })
+  eq(agents_of('beta')[1].text, 'fix it')
+end
+
 T['M.remove_agent()'] = new_set()
 
 T['M.remove_agent()']['deletes the terminal of an agent in its server'] = function()

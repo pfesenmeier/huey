@@ -19,6 +19,11 @@
 
 - Workspaces are git worktrees in a git repo, as well as jj workspaces in a
   jj repo. The new `vcs` option sets which are used and in what order.
+- Any agent, not just Claude Code, one at a time: `agent_cmd` can be a
+  function from the prompt to a command, for agents that take it after a
+  flag, like OpenCode's `--prompt`. Agent rows carry the `app` that reports,
+  and show the `title` an agent reports through OSC 7501 before its terminal
+  title.
 - `open_jjui()` is now `open_vcs_ui()`: jjui for jj, lazygit for git, set
   with the new `vcs_ui` option. It warns on a project in no repo instead of
   starting a program that fails.

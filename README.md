@@ -1,7 +1,9 @@
 # huey
 
-Run coding agents side by side, each in its own jj workspace or git worktree, and keep track
-of all of them from one Neovim.
+Run coding agents side by side, each in its own jj workspace or git
+worktree, and keep track of all of them from one Neovim. Any agent works,
+one kind at a time: Claude Code by default, or any other that reports its
+status through [OSC 7501](readmes/huey-term.md#protocol).
 
 Every workspace gets its own headless nvim server, and your UI moves between
 them with the built-in `:connect`. Huey is a collection of independent
