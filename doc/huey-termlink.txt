@@ -1,0 +1,120 @@
+                                                                  *HueyTermLink*
+*huey.termlink* Clickable OSC 8 links in terminal buffers
+
+MIT License Copyright (c) 2026 Paul Fesenmeier
+
+==============================================================================
+
+Features:
+
+- Keeps the target of every OSC 8 hyperlink a program prints in a
+  |:terminal| buffer, which nvim otherwise drops. Works for Claude Code,
+  `rg --hyperlink-format`, `ls --hyperlink`, `eza --hyperlink`.
+
+- Opens a link with a click or `gf` on it: files in the terminal's window
+  (`<C-o>` goes back), at the line of a `#L12` / `#12` fragment; other URIs with
+  |vim.ui.open()|.
+
+- A click off a link behaves as usual, so clicking and selecting text are
+  untouched.
+
+- Sets `$FORCE_HYPERLINK` so programs that only link in terminals they
+  recognise (Claude Code among them) link in nvim too.
+
+# How it works ~
+
+|TermRequest| delivers each OSC 8 open and close with a buffer-relative
+cursor position, so the pair brackets an exact byte range, recorded as an
+extmark. Nothing is guessed from screen text. That matters: Claude Code
+shows a shortened path but links the absolute one, so scraping the screen
+could not recover the target.
+
+# Dependencies ~
+
+Needs no other huey module and no other plugin.
+
+# Setup ~
+
+This module needs a setup with `require('huey.termlink').setup({})`
+(replace `{}` with your `config` table). It creates the global Lua table
+`HueyTermLink`, which you can use for scripting or manually (with
+`:lua HueyTermLink.*`). Terminals already open get links from then on.
+
+See |HueyTermLink.config| for `config` structure and default values.
+
+# Limitations ~
+
+- Claude Code only links a tool result's path in its verbose transcript
+  view. The default view collapses it to "Read 1 file", which has no path
+  and so no link. Set `"viewMode": "verbose"` in Claude Code's
+  `settings.json`, or run `claude --verbose`.
+- Claude Code puts no line number in the link, so its links open at line 1.
+- Only linked text is clickable. Paths printed as plain text stay inert,
+  in exchange for never opening the wrong file.
+
+------------------------------------------------------------------------------
+Class ~
+{TermLinkTarget}
+Fields ~
+{path} `(optional)` `(string)`  local file, percent-decoded and absolute
+{url} `(optional)` `(string)`   non-file URI, handed to `vim.ui.open`
+{lnum} `(optional)` `(integer)` from a `#L12` / `#12` fragment
+
+------------------------------------------------------------------------------
+Class ~
+{TermLinkOpts}
+Fields ~
+{mouse_key} `(optional)` `(string|false)`    default '<LeftMouse>'
+{mouse_modes} `(optional)` `(string[])`      default { 't', 'n' }
+{cursor_key} `(optional)` `(string|false)`   default 'gf'
+{force_hyperlink} `(optional)` `(boolean)`   set $FORCE_HYPERLINK; default true
+{notify} `(optional)` `(boolean)`            warn when a click hits no link; default true
+{stay_in_terminal} `(optional)` `(boolean)`  a click in Terminal mode stays there; default true
+
+------------------------------------------------------------------------------
+                                                           *HueyTermLink.config*
+                             `HueyTermLink.config`
+Module config
+
+Default values:
+MINIDOC ERROR. Parsing Lua code gave the following error:
+[string "return MiniDoc.afterlines_to_code(MiniDoc.cur..."]:3: '<eof>' expected near '#'
+
+------------------------------------------------------------------------------
+                                                           *HueyTermLink.open()*
+                      `HueyTermLink.open`({target}, {win})
+Puts the file in the window the click came from, replacing the terminal.
+The terminal buffer is only hidden -- 'hidden' is on, so its job keeps
+running and `<C-o>` or `:b#` brings it back with its links intact.
+Parameters ~
+{target} `(TermLinkTarget)`
+{win} `(integer)`
+
+------------------------------------------------------------------------------
+                                                  *HueyTermLink.open_at_mouse()*
+                         `HueyTermLink.open_at_mouse`()
+Opens the link under the mouse, or replays the click when there is none.
+What `mouse_key` runs.
+
+------------------------------------------------------------------------------
+                                                 *HueyTermLink.open_at_cursor()*
+                        `HueyTermLink.open_at_cursor`()
+Opens the link under the cursor, warning when there is none (see `notify`
+in |HueyTermLink.config|). What `cursor_key` runs.
+
+------------------------------------------------------------------------------
+                                                          *HueyTermLink.setup()*
+                         `HueyTermLink.setup`({config})
+Module setup
+
+Parameters ~
+{config} `(table|nil)` Module config table. See |HueyTermLink.config|.
+
+Usage ~
+>lua
+  require('huey.termlink').setup() -- use default config
+  -- OR
+  require('huey.termlink').setup({ cursor_key = false })
+<
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

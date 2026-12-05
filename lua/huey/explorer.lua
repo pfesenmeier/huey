@@ -29,8 +29,7 @@
 ---   with |HueyProjects.setup()|; the explorer reads its config.
 --- - |huey.term| in every project server, for agent states. Without it agent
 ---   panes list only the agents the explorer started, with no state.
---- - `jj` or `git` for workspaces, and `jjui` or `lazygit` for `J`. See
----   `vcs` and `vcs_ui` in |HueyProjects.config|.
+--- - `jj` or `git` for workspaces, and `jjui` or `lazygit` for `J`.
 ---
 --- # Setup ~
 ---

@@ -302,7 +302,7 @@ T['projects']['= ignores a new line'] = function()
   eq(child.get_lines(), project_names)
   eq(
     child.lua_get('_G.notes'),
-    { 'explorer: adding projects is not supported, use :ProjectAdd; ignored new' }
+    { 'explorer: adding projects is not supported, use :HueyProjectAdd; ignored new' }
   )
 end
 

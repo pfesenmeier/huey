@@ -1,0 +1,378 @@
+                                                                  *HueyProjects*
+*huey.projects* One nvim server per workspace
+
+MIT License Copyright (c) 2026 Paul Fesenmeier
+
+==============================================================================
+
+Features:
+
+- A list of projects: folders you work in, each with a name, added with
+  `:HueyProjectAdd` to a JSON file every nvim shares.
+
+- One headless nvim server per workspace of each project, started when
+  needed. A workspace is a jj workspace or a git worktree; the project's
+  own folder is its `default` workspace, so a folder in no repo has just
+  that one.
+
+- Moves your UI between workspaces with the built-in `:connect`, rather
+  than `:cd`, so every workspace keeps its own buffers, windows and
+  terminals.
+
+- Creates and removes workspaces outside the repo, in
+  `<workspace_dir>/<project>/<workspace>`.
+
+- Starts, lists, opens and stops agents in any workspace. The agent is
+  whatever `agent_cmd` runs; one that reports through OSC 7501 (see
+  |HueyTerm-protocol|) is listed with its state. |huey.explorer| is built
+  on this.
+
+- Pickers for workspaces and for folders to add.
+
+# Concepts ~
+
+- Label: how a workspace is shown and typed. The project name for its
+  `default` workspace, `<project>/<workspace>` otherwise (`nvim/feature`).
+- Current project and workspace: the ones this nvim serves. The nvim you
+  started yourself serves none, so it goes by its cwd: a project's folder,
+  or a workspace under `<workspace_dir>/<project>/`.
+- Connecting to a project whose folder is where you started nvim starts a
+  separate server for it, and leaves your own session idle behind it.
+- `:detach` (built-in) drops the UI off a server without stopping it.
+
+# Dependencies ~
+
+Needs no other huey module and no other plugin.
+
+- 'mini.pick', when set up, for the pickers. Otherwise they use
+  |vim.ui.select()|.
+- `jj` or `git` for workspaces. A jj repo uses jj workspaces, any other
+  git repo git worktrees. In a folder in neither, a project has only its
+  `default` workspace.
+- `fd` for the folder list of |HueyProjects.pick_add()|. Without it and
+  'mini.pick', it asks for a path.
+- |huey.term| in each server, for agent states.
+
+# Setup ~
+
+This module needs a setup with `require('huey.projects').setup({})`
+(replace `{}` with your `config` table). It creates the global Lua table
+`HueyProjects`, which you can use for scripting or manually (with
+`:lua HueyProjects.*`), and the commands below.
+
+See |HueyProjects.config| for `config` structure and default values.
+
+Set it up early (not lazily) when a start screen lists projects: >lua
+
+  require('mini.starter').setup({
+    items = { HueyProjects.starter_items },
+  })
+<
+# Commands ~
+
+- `:HueyProjectAdd [dir]` - add `dir` as a project named after its folder,
+  or pick a folder under home (`fd`, up to 4 levels deep, skipping hidden
+  folders, `Library`, `node_modules` and anything gitignored). A name
+  already in use gets its parent folder prefixed (`work-api`).
+- `:HueyProjectConnect <label>` - move the UI to that workspace, starting
+  its server if needed.
+- `:HueyProjectStop <label>` - stop that workspace's server, or every one
+  of a project given by name, and leave the UI where it is.
+- `:HueyProjectQuit` - stop this server and move to the next running one,
+  or quit when there is none. See |HueyProjects.quit()|.
+
+# Mappings ~
+
+The module creates no mappings. Suggested ones: >lua
+
+  vim.keymap.set('n', '<Leader>pa', function() HueyProjects.pick_add() end, { desc = 'Add project' })
+  vim.keymap.set('n', '<Leader>fw', function() HueyProjects.pick() end, { desc = 'Workspaces' })
+  vim.keymap.set('n', '<Leader>wq', function() HueyProjects.quit() end, { desc = 'Quit workspace' })
+<
+# Limitations ~
+
+- Not supported on Windows, where agent statuses can't reach nvim.
+- On macOS a socket path is capped at 104 bytes, so long project and
+  workspace names can fail to start a server.
+
+------------------------------------------------------------------------------
+                                                          *HueyProjects.setup()*
+                         `HueyProjects.setup`({config})
+Module setup
+
+Parameters ~
+{config} `(table|nil)` Module config table. See |HueyProjects.config|.
+
+Usage ~
+>lua
+  require('huey.projects').setup() -- use default config
+  -- OR
+  require('huey.projects').setup({}) -- replace {} with your config table
+<
+------------------------------------------------------------------------------
+                                                           *HueyProjects.config*
+                             `HueyProjects.config`
+Module config
+
+Default values:
+MINIDOC ERROR. Parsing Lua code gave the following error:
+[string "return MiniDoc.afterlines_to_code(MiniDoc.cur..."]:3: '<eof>' expected near '#'
+
+------------------------------------------------------------------------------
+                                                           *HueyProjects.list()*
+                             `HueyProjects.list`()
+Every project, in the order it was added.
+Return ~
+`({ name: string, path: string }[])`
+
+------------------------------------------------------------------------------
+                                                        *HueyProjects.current()*
+                            `HueyProjects.current`()
+The project and workspace this nvim is in, or nil outside any project.
+A project server knows by its own socket, whatever its cwd. Any other nvim
+goes by cwd: a project's folder, or one of its workspaces under
+`workspace_dir`. Read from the filesystem rather than jj or git, so it is
+cheap enough for a statusline.
+Return ~
+`({ index: integer, name: string, path: string, workspace: string? }?)`
+  `index` is its place in |HueyProjects.list()|. `workspace` is nil in a
+  project whose folder is in no jj or git repo.
+
+------------------------------------------------------------------------------
+                                                            *HueyProjects.add()*
+                           `HueyProjects.add`({path})
+Adds the folder at `path` to the projects, named after the folder. A name
+already in use gets the parent folder prefixed, e.g. 'work-api'.
+Parameters ~
+{path} `(string)`
+Return ~
+`(string)` `(optional)` name of the new or existing project
+
+------------------------------------------------------------------------------
+                                                         *HueyProjects.remove()*
+                         `HueyProjects.remove`({name})
+Removes project `name`, stopping every server it has running first; once
+it is gone they could no longer be found. Nothing on disk is touched. The
+project this nvim is in stays.
+Parameters ~
+{name} `(string)`
+Return ~
+`(boolean)` `(optional)` true when removed
+
+------------------------------------------------------------------------------
+                                                          *HueyProjects.label()*
+                       `HueyProjects.label`({name}, {ws})
+How a workspace is shown and typed: the project name for its `default`
+workspace, `<project>/<workspace>` otherwise.
+Parameters ~
+{name} `(string)`
+{ws} `(string?)`
+Return ~
+`(string)`
+
+------------------------------------------------------------------------------
+                                                         *HueyProjects.status()*
+                      `HueyProjects.status`({name}, {ws})
+'running' when the server of workspace `ws` of project `name` is up. With
+no `ws`, when any of the project's servers is.
+Parameters ~
+{name} `(string)`
+{ws} `(string?)`
+Return ~
+'`(running)`'|'stopped'
+
+------------------------------------------------------------------------------
+                                                        *HueyProjects.servers()*
+                            `HueyProjects.servers`()
+Every running server, in project order and then workspace order.
+Return ~
+`({ project: string, workspace: string }[])`
+
+------------------------------------------------------------------------------
+                                                         *HueyProjects.ensure()*
+                      `HueyProjects.ensure`({name}, {ws})
+Address of the server of workspace `ws` (default `default`) of project
+`name`, starting it when it isn't running. Nil when the project or
+workspace is unknown or the server didn't come up.
+Parameters ~
+{name} `(string)`
+{ws} `(string?)`
+Return ~
+`(string)` `(optional)`
+
+------------------------------------------------------------------------------
+                                                        *HueyProjects.connect()*
+              `HueyProjects.connect`({name}, {ws}, {stop_current})
+Moves the UI to the server of workspace `ws` (default `default`) of
+project `name`, starting it if needed.
+Parameters ~
+{name} `(string)`
+{ws} `(string?)`
+{stop_current} `(boolean?)` use `:connect!`, stopping the server left behind
+
+------------------------------------------------------------------------------
+                                                           *HueyProjects.stop()*
+                       `HueyProjects.stop`({name}, {ws})
+Stops the server of workspace `ws` of project `name`, or every server of
+the project when `ws` is nil.
+Parameters ~
+{name} `(string)`
+{ws} `(string?)`
+
+------------------------------------------------------------------------------
+                                                           *HueyProjects.quit()*
+                             `HueyProjects.quit`()
+Closes this server, moving the UI to the next running one (in
+|HueyProjects.servers()| order, wrapping) when there is one: `:connect!`
+stops the server it leaves. With no other server running there is
+nowhere to go, so it just quits. An nvim that is no project server moves
+to the first.
+
+------------------------------------------------------------------------------
+                                                            *HueyProjects.vcs()*
+                           `HueyProjects.vcs`({name})
+Version control system of project `name`: 'jj' when it is in a jj repo,
+else 'git' when it is in a git repo, else nil. A colocated jj repo, which
+is a git repo too, is 'jj'.
+Parameters ~
+{name} `(string)`
+Return ~
+'`(jj)`'|'git'|nil
+
+------------------------------------------------------------------------------
+                                                     *HueyProjects.workspaces()*
+                       `HueyProjects.workspaces`({name})
+Workspaces of project `name`, the `default` one first: jj workspaces or
+git worktrees. Nil when the project is unknown or in no repo.
+Parameters ~
+{name} `(string)`
+Return ~
+`({ name: string, path: string }[]?)`
+
+------------------------------------------------------------------------------
+                                                  *HueyProjects.add_workspace()*
+                   `HueyProjects.add_workspace`({name}, {ws})
+Creates workspace `ws` for project `name` at
+`<workspace_dir>/<name>/<ws>`. With jj, its working copy sits on the same
+parent as the project's own. With git, it is a worktree on branch `ws`
+(spaces become dashes), made from the project's HEAD unless it exists.
+Parameters ~
+{name} `(string)`
+{ws} `(string)`
+Return ~
+`(string)` `(optional)` path of the new workspace
+
+------------------------------------------------------------------------------
+                                               *HueyProjects.remove_workspace()*
+                 `HueyProjects.remove_workspace`({name}, {ws})
+Deletes workspace `ws` of project `name`: stops its server, and the
+agents in it, then forgets it and deletes its folder. With jj its commit
+is kept; with git its branch is, and a worktree with uncommitted changes
+is refused before anything stops. Refuses `default`, which is the
+project's own folder, and the workspace this nvim is in.
+Parameters ~
+{name} `(string)`
+{ws} `(string)`
+Return ~
+`(boolean)` `(optional)` true when removed
+
+------------------------------------------------------------------------------
+                                                    *HueyProjects.open_vcs_ui()*
+                    `HueyProjects.open_vcs_ui`({name}, {ws})
+Switches the server of workspace `ws` (default `default`) of project
+`name` to its first running `jjui` terminal (`lazygit` in a git repo),
+starting one if there is none, then moves the UI there.
+Parameters ~
+{name} `(string)`
+{ws} `(string?)`
+
+------------------------------------------------------------------------------
+Class ~
+{huey.ProjectAgent}
+Fields ~
+{project} `(string)`
+{workspace} `(string)`
+{bufnr} `(integer)` terminal buffer in that workspace's server
+{icon} `(string)`
+{text} `(string)` what it says it is working on, else its prompt
+{prompt} `(string?)` what |HueyProjects.add_agent()| started it with
+{app} `(string?)` who reports its status, e.g. `claude-code`
+{state} `(string?)` idle | working | done | blocked | error; nil before
+  its first status or once it clears it
+{kind} `(string?)` permission | question | auth, when blocked
+{progress} `(integer?)` 0-100, when working
+{msg} `(string?)` why it is blocked
+{started} `(integer?)` epoch seconds of its first status
+{changed} `(integer?)` epoch seconds its state last changed
+
+------------------------------------------------------------------------------
+                                                         *HueyProjects.agents()*
+                    `HueyProjects.agents`({name}, {on_done})
+Agents in every running server of project `name`, or of every project
+when `name` is nil, in |HueyProjects.servers()| order. Every server is
+asked at once, and one that does not answer within 2 seconds is left out.
+
+With `on_done`, returns at once and passes the agents to it later, for
+polling in the background. Without, waits and returns them.
+Parameters ~
+{name} `(string?)`
+{on_done} `(fun(agents: huey.ProjectAgent[])?)`
+Return ~
+`(huey.ProjectAgent[])` `(optional)`
+
+------------------------------------------------------------------------------
+                                                      *HueyProjects.add_agent()*
+                `HueyProjects.add_agent`({name}, {ws}, {prompt})
+Starts the agent (`agent_cmd` of |HueyProjects.config| with `prompt`) in
+a terminal of the server of workspace `ws` of project `name`, starting
+the server if needed. The server's windows stay as they are.
+Parameters ~
+{name} `(string)`
+{ws} `(string)`
+{prompt} `(string)`
+Return ~
+`(integer)` `(optional)` bufnr of the terminal in that server
+
+------------------------------------------------------------------------------
+                                                   *HueyProjects.remove_agent()*
+               `HueyProjects.remove_agent`({name}, {ws}, {bufnr})
+Deletes terminal `bufnr` in the server of workspace `ws` of project `name`,
+which stops the agent in it.
+Parameters ~
+{name} `(string)`
+{ws} `(string)`
+{bufnr} `(integer)`
+Return ~
+`(boolean)` `(optional)` true when the terminal is gone
+
+------------------------------------------------------------------------------
+                                                     *HueyProjects.open_agent()*
+                `HueyProjects.open_agent`({name}, {ws}, {bufnr})
+Shows terminal `bufnr` in the server of workspace `ws` of project `name`,
+then moves the UI there when it is another server.
+Parameters ~
+{name} `(string)`
+{ws} `(string)`
+{bufnr} `(integer)`
+
+------------------------------------------------------------------------------
+                                                           *HueyProjects.pick()*
+                             `HueyProjects.pick`()
+Picks a workspace of any project and moves the UI to it.
+
+------------------------------------------------------------------------------
+                                                       *HueyProjects.pick_add()*
+                           `HueyProjects.pick_add`()
+Picks a folder under home and adds it as a project. Hidden folders,
+Library and anything gitignored are left out.
+
+------------------------------------------------------------------------------
+                                                  *HueyProjects.starter_items()*
+                         `HueyProjects.starter_items`()
+Items for 'mini.starter', one per project in the `Projects` section,
+moving the UI to its `default` workspace.
+Return ~
+`(table[])`
+
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

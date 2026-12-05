@@ -236,7 +236,7 @@ end
 
 T['M.add()']['does not add a path twice'] = function()
   local root = setup_ws({})
-  -- trailing slash, as a picker or `:ProjectAdd` might give it
+  -- trailing slash, as a picker or `:HueyProjectAdd` might give it
   eq(child.lua_get('_G.projects.add(...)', { root .. '/beta/' }), 'beta')
   eq(#stored(root), 4)
 end
@@ -442,6 +442,8 @@ local setup_git = function()
   )
   return root, repo
 end
+
+T['M.current()']['workspace'] = new_set()
 
 T['M.current()']['workspace']['is default in the project folder'] = function()
   local _, repo = setup_jj()
@@ -672,8 +674,11 @@ end
 --- Agents `M.agents()` lists in the server labelled `label`.
 local agents_of = function(label)
   local name, ws = label:match('^[^/]+'), label:match('/(.+)$') or 'default'
-  return child.lua_get(
-    'vim.tbl_filter(function(g) return g.workspace == select(2, ...) end, _G.projects.agents((...)))',
+  return child.lua(
+    [[
+    local name, ws = ...
+    return vim.tbl_filter(function(g) return g.workspace == ws end, _G.projects.agents(name))
+  ]],
     { name, ws }
   )
 end
