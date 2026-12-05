@@ -1,12 +1,42 @@
 --- *huey.term* Agent status in terminal buffers
 ---
+--- MIT License Copyright (c) 2026 Paul Fesenmeier
+---
+--- ==============================================================================
+---
+--- Features:
+---
+--- - Reads agent status from OSC 7501 escape sequences in terminal buffers,
+---   and answers the probe programs send before they report. See
+---   |HueyTerm-protocol|.
+---
+--- - An icon per terminal for the tabline (|HueyTerm.get_icon()|): `∿`
+---   working (a moon `○◔◑◕` with progress), `⏸` blocked, `●` done, `⊘` error,
+---   `·` idle.
+---
+--- - Notifies when an agent is done, errors, or needs input, with what it is
+---   blocked on.
+---
+--- - Tells your terminal emulator the most urgent status of all terminals, as
+---   OSC 7501 of its own, so its tab can show it.
+---
+--- - Fires `User HueyTermStatus` with `{ buf, status }` on every change, and
+---   lets a task runner that owns a terminal report for it
+---   (|HueyTerm.report_buf()|).
+---
+--- # Dependencies ~
+---
+--- Needs no other huey module and no other plugin. Not supported on Windows:
+--- ConPTY, which nvim's terminal runs on there, drops OSC 7501 both ways.
+---
 --- # Setup ~
 ---
---- `require('huey.term').setup()` sets the global `HueyTerm`. Needs no other
---- module. Not supported on Windows: ConPTY drops OSC 7501, so no status
---- reaches nvim there.
+--- This module needs a setup with `require('huey.term').setup()`. It creates
+--- the global Lua table `HueyTerm`, which you can use for scripting or
+--- manually (with `:lua HueyTerm.*`). It has no config.
 ---
 --- Show the icons in 'mini.tabline': >lua
+---
 ---   require('mini.tabline').setup({
 ---     format = function(buf_id, label)
 ---       local icon = HueyTerm.get_icon(buf_id)
@@ -14,29 +44,41 @@
 ---     end,
 ---   })
 --- <
---- # Description ~
+--- Set it up in every project server too, so |huey.projects| and
+--- |huey.explorer| can show agent states.
+---@tag HueyTerm
+
+--- # Protocol ~
 ---
---- module for reading agent status (OSC 7501) from terminal buffers, showing it
---- in the bufferline, and telling the outer terminal the most urgent one.
+--- A program reports its status with >
+---   ESC ] 7501 ; key=value:key=value ESC \
+--- <
+--- Keys:
+--- - `state`    - `idle`, `working`, `done`, `blocked`, `error`, or `clear`
+---               to drop the status.
+--- - `kind`     - why it is blocked: `permission`, `question` or `auth`.
+--- - `progress` - 0-100, with `working` or `blocked`.
+--- - `title`    - base64, what it is working on.
+--- - `msg`      - base64, why it is blocked.
+--- - `app`      - who reports, e.g. `claude-code`.
+--- - `id`       - a sub-record (e.g. a sub-agent). Ignored.
+---
+--- A program sends `ESC ] 7501 ; ?` first and only reports if the terminal
+--- answers, so every terminal buffer answers it. Claude Code is one such
+--- program.
+---
+--- When a terminal's process exits, a `working`, `blocked` or `idle` status
+--- goes, since nothing can be working any more; `done` and `error` stay until
+--- the buffer is wiped. A running terminal that has reported before stays an
+--- agent (|HueyTerm.is_bot()|) after it sends `state=clear`.
+---@tag HueyTerm-protocol
+
 local HueyTerm = {}
 local H = {}
 
 local Status = require('huey.status')
 
---  OSC 7501: ESC ] 7501 ; key=value:key=value ESC \
---  ┌──────────┬───────────────────────────────────────────────────────┐
---  │ key      │ value                                                 │
---  ├──────────┼───────────────────────────────────────────────────────┤
---  │ state    │ idle, working, done, blocked, error, or clear         │
---  │ kind     │ permission, question, auth (with blocked)             │
---  │ progress │ 0-100 (with working or blocked)                       │
---  │ title    │ base64, what it is working on                         │
---  │ msg      │ base64, why it is blocked                             │
---  │ app      │ e.g. claude-code                                      │
---  │ id       │ a sub-record (e.g. a sub-agent), ignored here         │
---  └──────────┴───────────────────────────────────────────────────────┘
---  A program sends `ESC ] 7501 ; ?` first and only reports if the terminal
---  answers, so every terminal buffer answers it.
+-- OSC 7501 is described in the help, see |HueyTerm-protocol|
 
 --- @class huey.Status
 --- @field state string
@@ -294,7 +336,6 @@ H.create_autocmds = function()
         vim.cmd.redrawtabline()
         H.forward_status()
       end
-      H.publish(ev.buf)
     end,
   })
 
@@ -307,10 +348,7 @@ H.create_autocmds = function()
       first_seen[ev.buf] = nil
       bots[ev.buf] = nil
       native[ev.buf] = nil
-      if had then
-        H.publish(ev.buf)
-        H.forward_status()
-      end
+      if had then H.forward_status() end
     end,
   })
 
@@ -361,6 +399,14 @@ HueyTerm.get_editor_icon = function()
   return values[1]
 end
 
+--- Module setup
+---
+--- Creates the global table `HueyTerm` and the autocommands that read
+--- statuses. Takes no config.
+---
+---@usage >lua
+---   require('huey.term').setup()
+--- <
 HueyTerm.setup = function()
   _G.HueyTerm = HueyTerm
   H.create_autocmds()

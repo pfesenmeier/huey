@@ -1,47 +1,67 @@
 # huey
 
-Neovim modules for managing agents, jj workspaces and nvim servers. Laid out
-like [mini.nvim](https://github.com/nvim-mini/mini.nvim): independent modules,
-each set up on its own with `require('huey.<name>').setup()`, none of which
-creates mappings. Needs Neovim 0.12 or later.
+Run coding agents side by side, each in its own jj workspace, and keep track
+of all of them from one Neovim.
 
-A *workspace* is an nvim server whose cwd is a jj workspace of a project.
+Every workspace gets its own headless nvim server, and your UI moves between
+them with the built-in `:connect`. Huey is a collection of independent
+modules in the style of [mini.nvim](https://github.com/nvim-mini/mini.nvim):
+each is set up on its own, and none creates mappings.
 
-**Not supported on Windows.** Agent status travels as OSC 7501 through the
-terminal, and ConPTY, which nvim's terminal runs on there, drops it.
+> [!IMPORTANT]
+> Needs Neovim 0.12 or later. Not supported on Windows: agent status travels
+> as OSC 7501 through the terminal, and ConPTY, which nvim's terminal runs on
+> there, drops it.
 
 ## Modules
 
-| Module | What it does | Needs |
-| --- | --- | --- |
-| `huey.projects` | Workspaces: one headless nvim server per jj workspace, moved between with `:connect` | nothing |
-| `huey.explorer` | Projects, workspaces and agents in editable floating panes, like `mini.files` | `huey.projects` |
-| `huey.term` | Agent status (OSC 7501) in terminal buffers, for the tabline | nothing |
-| `huey.termlink` | Clickable OSC 8 links in terminal buffers | nothing |
+| Module | Description | Overview | Help file |
+| --- | --- | --- | --- |
+| huey.projects | One nvim server per jj workspace | [README](readmes/huey-projects.md) | [Documentation](doc/huey-projects.txt) |
+| huey.explorer | Explore projects, workspaces and agents | [README](readmes/huey-explorer.md) | [Documentation](doc/huey-explorer.txt) |
+| huey.term | Agent status in terminal buffers | [README](readmes/huey-term.md) | [Documentation](doc/huey-term.txt) |
+| huey.termlink | Clickable OSC 8 links in terminal buffers | [README](readmes/huey-termlink.md) | [Documentation](doc/huey-termlink.txt) |
 
-`huey.term` and `huey.termlink` work alone, and so does `huey.projects`. The
-explorer requires the projects module. Agent states in the explorer and
-pickers come from `huey.term` running in each server; without it they list
-only the agents they started, with no state.
+## Dependencies
 
-No other plugin is needed. The pickers use `mini.pick` when it is set up and
-`vim.ui.select()` otherwise; with `vim.ui.select()` the agent picker has no
-preview and does not refresh while open.
+Between modules:
 
-Programs, all optional:
+- `huey.explorer` requires `huey.projects`.
+- `huey.projects` and `huey.explorer` show an agent's state only when
+  `huey.term` is set up in the server it runs in.
+- `huey.term` and `huey.termlink` need no other huey module.
 
-- `jj`: workspaces. Without it, or in a folder that is not a jj repo, a
-  project has only its `default` workspace.
+No other plugin is needed. Optional:
+
+- [mini.pick](https://github.com/nvim-mini/mini.pick): used by the pickers
+  when set up; `vim.ui.select()` otherwise.
+- `jj`: workspaces. Without it a project is only its `default` workspace.
 - `fd`: the folder list when adding a project. Without it you type a path.
 - `jjui`: `J` in the explorer.
 
-See `:h huey` for the full docs.
+## Installation
 
-## Install
+With `vim.pack`:
 
 ```lua
 vim.pack.add({ 'https://github.com/pfesenmeier/huey' })
+```
 
+With [mini.deps](https://github.com/nvim-mini/mini.deps):
+
+```lua
+MiniDeps.add('pfesenmeier/huey')
+```
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{ 'pfesenmeier/huey', lazy = false }
+```
+
+Then set up the modules you want:
+
+```lua
 require('huey.projects').setup({
   pinned = { { name = 'nvim', path = '~/nvim' } },
 })
@@ -54,15 +74,28 @@ vim.keymap.set('n', '<Leader>ew', explorer.open_workspaces, { desc = 'Workspaces
 vim.keymap.set('n', '<Leader>ea', explorer.open_agents, { desc = 'Agents' })
 ```
 
-## Development
+Set up `huey.projects` and `huey.term` in your config itself, not lazily:
+every project server loads the same config, and needs them to report and
+find agents.
 
-```sh
-make deps            # clone mini.nvim into deps/
-make test            # all tests
-make test_file FILE=tests/test_term.lua
-make documentation   # regenerate doc/ from the --- comments in lua/
-make lint            # stylua --check
-```
+## General principles
 
-Tests use `mini.test`, docs use `mini.doc`; only development needs
-mini.nvim. Some tests need `jj` on `PATH` and skip without it. Design notes are in `docs/`.
+- **Design.** Each module is a single file under `lua/huey/`, independent of
+  the others except as listed above. Everything a module does outside its
+  setup happens through its functions, so it can be scripted.
+- **Setup.** A module with a setup creates a global table named after it
+  (`HueyProjects`, `HueyTerm`, ...), as mini.nvim modules do.
+- **Configuration.** Options are the table passed to `setup()`, merged over
+  defaults documented as `config` (e.g. `:h HueyProjects.config`).
+- **Mappings.** No module creates global mappings; each documents suggested
+  ones.
+- **Highlighting.** Modules use built-in groups (`Diagnostic*` for agent
+  states), so they follow your color scheme.
+- **Servers.** Your UI and one server per workspace all run the same config.
+  They find each other through sockets in one directory and talk over
+  msgpack-RPC. See the [explorer's architecture](readmes/huey-explorer.md#architecture).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in
+[CHANGELOG.md](CHANGELOG.md), and design notes are in [docs/](docs/).

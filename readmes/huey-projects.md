@@ -1,0 +1,95 @@
+# huey.projects
+
+### One nvim server per jj workspace
+
+See more details in [Features](#features) and [Documentation](../doc/huey-projects.txt).
+
+---
+
+⦿ This is a part of [huey](https://github.com/pfesenmeier/huey). See its
+page for installation, dependencies and common design principles.
+
+---
+
+## Features
+
+- A list of projects: folders you work in, each with a name. Pinned in the
+  config, or added with `:ProjectAdd` to a JSON file every nvim shares.
+- One headless nvim server per jj workspace of each project, started on
+  demand and listening on `<server_dir>/<project>/<workspace>.sock`. The
+  project's own folder is its `default` workspace, so a folder that is not a
+  jj repo has just that one.
+- Moves your UI between servers with the built-in `:connect` rather than
+  `:cd`, so every workspace keeps its own buffers, windows and terminals.
+- Creates and removes jj workspaces outside the repo, in
+  `<workspace_dir>/<project>/<workspace>`.
+- Starts, lists, opens and stops agents (terminals running `agent_cmd`) in
+  any server over RPC. [huey.explorer](huey-explorer.md) is built on this.
+- Pickers for workspaces, folders to add and agents. They use
+  [mini.pick](https://github.com/nvim-mini/mini.pick) when it is set up, and
+  `vim.ui.select()` otherwise.
+
+## Commands
+
+| Command | Action |
+| --- | --- |
+| `:ProjectAdd [dir]` | Add `dir` as a project, or pick a folder under home |
+| `:ProjectConnect <label>` | Connect the UI to a workspace's server, starting it if needed |
+| `:ProjectStop <label>` | Stop a workspace's server, or every server of a project |
+| `:ProjectQuit` | Stop this server and land on the next running one |
+| `:ProjectBots` | Pick an agent in any running server |
+
+A label is the project name for its `default` workspace, and
+`<project>/<workspace>` otherwise (`nvim/feature`).
+
+## Installation
+
+Part of [huey](https://github.com/pfesenmeier/huey); install that.
+
+Optional: `jj` for workspaces, `fd` to list folders when adding a project,
+mini.pick for richer pickers, and `huey.term` in every server for agent
+states.
+
+## Setup
+
+```lua
+require('huey.projects').setup({
+  pinned = { { name = 'nvim', path = '~/nvim' } },
+})
+```
+
+It creates no mappings. Suggested ones:
+
+```lua
+local p = require('huey.projects')
+vim.keymap.set('n', '<Leader>pa', p.pick_add, { desc = 'Add project' })
+vim.keymap.set('n', '<Leader>fw', p.pick, { desc = 'Workspaces' })
+vim.keymap.set('n', '<Leader>fB', p.pick_bots, { desc = 'Agents' })
+vim.keymap.set('n', '<Leader>wq', p.quit, { desc = 'Quit server' })
+```
+
+## Default config
+
+```lua
+{
+  -- JSON list of projects that `:ProjectAdd` appends to
+  store = vim.fn.stdpath('data') .. '/projects.json',
+
+  -- Projects always listed first
+  pinned = {},
+
+  -- Where servers listen ($TMPDIR/nvim-projects-<user> without $XDG_RUNTIME_DIR)
+  server_dir = vim.fn.stdpath('run') .. '/projects',
+
+  -- Where new jj workspaces go
+  workspace_dir = vim.fn.stdpath('data') .. '/workspaces',
+
+  -- What a new agent runs, with its prompt appended
+  agent_cmd = { 'claude' },
+}
+```
+
+## Similar plugins
+
+- [rex](https://www.superlogical.com/rex/docs/installation)
+- [herdr-core](https://github.com/herdrdev/herdr-core)
