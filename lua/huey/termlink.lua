@@ -75,15 +75,18 @@ local H = {}
 ---
 --- # Options ~
 ---
---- `mouse_key` - key that opens the link under the mouse, or `false` for
---- none. Mapped in terminal buffers only. A plain click is safe: a link is an
+--- Like mini.nvim's mappings, these never replace a mapping you made, global
+--- or for the buffer: yours wins.
+---
+--- `mouse_key` - key that opens the link under the mouse, or `''` (or
+--- `false`) for none. Mapped in terminal buffers only. A plain click is safe: a link is an
 --- exact range, so a click either lands in one or is replayed unmapped.
 --- Ctrl+click is not used because Windows Terminal never forwards it.
 ---
 --- `mouse_modes` - modes `mouse_key` is mapped in.
 ---
 --- `cursor_key` - Normal mode key that opens the link under the cursor, or
---- `false` for none. Mapped in terminal buffers only.
+--- `''` (or `false`) for none. Mapped in terminal buffers only.
 ---
 --- `force_hyperlink` - set `$FORCE_HYPERLINK=1`, inherited by every program
 --- this nvim starts, so they link even though they don't know nvim's terminal.
@@ -591,30 +594,30 @@ H.on_term_open = function(buf)
     end,
   })
 
-  if opts.mouse_key then
-    vim.keymap.set(opts.mouse_modes, opts.mouse_key, HueyTermLink.open_at_mouse, {
-      buffer = buf,
-      desc = 'Open link under mouse',
-    })
-  end
+  H.map(buf, opts.mouse_modes, opts.mouse_key, HueyTermLink.open_at_mouse, { desc = 'Open link under mouse' })
 
-  if opts.mouse_key and opts.stay_in_terminal then
-    vim.keymap.set({ 't', 'n', 'x' }, '<LeftRelease>', H.on_release, {
-      buffer = buf,
-      expr = true,
-      desc = 'Stay in Terminal mode after a click',
-    })
+  if H.is_key(opts.mouse_key) and opts.stay_in_terminal then
+    local map_opts = { expr = true, desc = 'Stay in Terminal mode after a click' }
+    H.map(buf, { 't', 'n', 'x' }, '<LeftRelease>', H.on_release, map_opts)
   end
 
   -- 'n' also covers Terminal-Normal mode (mode() == 'nt'); keymap modes do not
   -- distinguish the two. That is the fallback for a click the 't' map misses:
   -- ":h terminal-input" says an unhandled click drops terminal focus and is
   -- reprocessed as in a normal buffer, which lands here.
-  if opts.cursor_key then
-    vim.keymap.set('n', opts.cursor_key, HueyTermLink.open_at_cursor, {
-      buffer = buf,
-      desc = 'Open link under cursor',
-    })
+  H.map(buf, 'n', opts.cursor_key, HueyTermLink.open_at_cursor, { desc = 'Open link under cursor' })
+end
+
+-- A key to map: not `false`, `nil` or `''`
+H.is_key = function(lhs) return type(lhs) == 'string' and lhs ~= '' end
+
+-- Maps `lhs` in `buf` for each of `modes`, as mini.nvim does: never over a
+-- mapping you made, global or for that buffer
+H.map = function(buf, modes, lhs, rhs, opts)
+  if not H.is_key(lhs) then return end
+  for _, mode in ipairs(type(modes) == 'table' and modes or { modes }) do
+    local taken = vim.api.nvim_buf_call(buf, function() return vim.fn.maparg(lhs, mode) ~= '' end)
+    if not taken then vim.keymap.set(mode, lhs, rhs, vim.tbl_extend('force', opts, { buffer = buf })) end
   end
 end
 

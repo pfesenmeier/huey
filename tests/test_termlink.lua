@@ -568,4 +568,21 @@ T['terminal']['maps the trigger keys and exports FORCE_HYPERLINK'] = function()
   eq(child.lua_get([[vim.fn.maparg('gf', 'n', false, true).buffer]]), 1)
 end
 
+T['terminal']['leaves a mapping you made alone'] = function()
+  child.lua([[vim.keymap.set('n', 'gf', '<Cmd>let g:mine = 1<CR>')]])
+  start_term('sleep 5')
+
+  eq(child.lua_get([[vim.fn.maparg('gf', 'n', false, true).buffer]]), 0)
+  eq(child.lua_get([[vim.fn.maparg('<LeftMouse>', 't', false, true).buffer]]), 1)
+end
+
+T['terminal']['maps nothing for an empty key'] = function()
+  child.lua([[
+    require('huey.termlink').setup({ cursor_key = '' })
+    vim.fn.jobstart({ 'sleep', '5' }, { term = true })
+  ]])
+
+  eq(child.lua_get([[vim.fn.maparg('gf', 'n')]]), '')
+end
+
 return T
