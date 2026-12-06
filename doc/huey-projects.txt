@@ -175,9 +175,12 @@ goes by cwd: a project's folder, or one of its workspaces under
 `workspace_dir`. Read from the filesystem rather than jj or git, so it is
 cheap enough for a statusline.
 Return ~
-`({ index: integer, name: string, path: string, workspace: string? }?)`
+`({ index: integer, name: string, path: string, workspace: string?, addr: string }?)`
   `index` is its place in |HueyProjects.list()|. `workspace` is nil in a
-  project whose folder is in no jj or git repo.
+  project whose folder is in no jj or git repo. `addr` is the address of
+  the workspace's server, its `default` one when `workspace` is nil, as
+  |HueyProjects.servers()| gives it: compare by it to tell whether a
+  workspace is this one.
 
 ------------------------------------------------------------------------------
                                                             *HueyProjects.add()*
@@ -226,10 +229,17 @@ Return ~
 
 ------------------------------------------------------------------------------
                                                         *HueyProjects.servers()*
-                            `HueyProjects.servers`()
+                         `HueyProjects.servers`({opts})
 Every running server, in project order and then workspace order, with
 its address and its |HueyProjects.label()|. |huey.agents| looks for agents
 in these.
+
+Each server is checked to answer. With `opts.probe = false` it is not:
+every socket in `server_dir` is listed, a stale one too, for a caller that
+is about to send each a request anyway, which fails just as fast for one
+that is gone (|HueyAgents.list()| says which answered).
+Parameters ~
+{opts} `({ probe: boolean? }?)`
 Return ~
 `({ project: string, workspace: string, addr: string, label: string }[])`
 
@@ -320,10 +330,20 @@ Return ~
                        `HueyProjects.workspaces`({name})
 Workspaces of project `name`, the `default` one first: jj workspaces or
 git worktrees. Nil when the project is unknown or in no repo.
+
+Each is a `huey.Workspace`: >
+  {
+    project = 'nvim',        -- the project's name
+    name = 'feature',        -- `default` for the project's own folder
+    path = '/…/feature',     -- its folder; '' when jj names none
+    addr = '/…/feature.sock',-- its server's address, running or not
+    label = 'nvim/feature',  -- see |HueyProjects.label()|
+  }
+<
 Parameters ~
 {name} `(string)`
 Return ~
-`({ name: string, path: string }[]?)`
+`(huey.Workspace[])` `(optional)`
 
 ------------------------------------------------------------------------------
                                                   *HueyProjects.add_workspace()*

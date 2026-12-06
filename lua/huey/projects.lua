@@ -183,13 +183,10 @@ HueyProjects.config = {
 --- Every project, in the order it was added.
 ---@return { name: string, path: string }[]
 HueyProjects.list = function()
-  local out = {}
-  for _, p in ipairs(H.read_store()) do
-    local path = vim.fs.normalize(p.path)
-    local seen = vim.iter(out):any(function(o) return H.same_path(o.path, path) end)
-    if not seen then out[#out + 1] = { name = p.name, path = path } end
-  end
-  return out
+  return vim.tbl_map(
+    function(p) return { name = p.name, path = p.path } end,
+    H.load_store().list
+  )
 end
 
 --- The project and workspace this nvim is in, or nil outside any project.
@@ -197,32 +194,42 @@ end
 --- goes by cwd: a project's folder, or one of its workspaces under
 --- `workspace_dir`. Read from the filesystem rather than jj or git, so it is
 --- cheap enough for a statusline.
----@return { index: integer, name: string, path: string, workspace: string? }?
+---@return { index: integer, name: string, path: string, workspace: string?, addr: string }?
 ---   `index` is its place in |HueyProjects.list()|. `workspace` is nil in a
----   project whose folder is in no jj or git repo.
+---   project whose folder is in no jj or git repo. `addr` is the address of
+---   the workspace's server, its `default` one when `workspace` is nil, as
+---   |HueyProjects.servers()| gives it: compare by it to tell whether a
+---   workspace is this one.
 HueyProjects.current = function()
-  local all = HueyProjects.list()
+  local index = H.load_store()
+  local found, ws
   local self_name, self_ws = H.self_server()
-  local cwd = vim.fn.resolve(vim.fn.getcwd())
-  for i, p in ipairs(all) do
-    local out = { index = i, name = p.name, path = p.path }
-    local has_repo = vim.uv.fs_stat(p.path .. '/.jj')
-      or vim.uv.fs_stat(p.path .. '/.git')
-    local ws_root =
-      vim.fn.resolve(vim.fs.joinpath(HueyProjects.config.workspace_dir, p.name))
-    if self_name then
-      if p.name == self_name then
-        if self_ws ~= 'default' or has_repo then out.workspace = self_ws end
-        return out
+  if self_name then
+    found, ws = index.by_name[self_name], self_ws
+  else
+    local cwd = vim.fn.resolve(vim.fn.getcwd())
+    local ws_root = vim.fn.resolve(HueyProjects.config.workspace_dir)
+    local parent = vim.fs.dirname(cwd)
+    for _, p in ipairs(index.list) do
+      if parent == ws_root .. '/' .. p.name then
+        found, ws = p, vim.fs.basename(cwd)
+        break
+      elseif cwd == p.real then
+        found, ws = p, 'default'
+        break
       end
-    elseif vim.fs.dirname(cwd) == ws_root then
-      out.workspace = vim.fs.basename(cwd)
-      return out
-    elseif cwd == vim.fn.resolve(p.path) then
-      if has_repo then out.workspace = 'default' end
-      return out
     end
   end
+  if not found then return end
+  local has_repo = vim.uv.fs_stat(found.path .. '/.jj')
+    or vim.uv.fs_stat(found.path .. '/.git')
+  return {
+    index = found.index,
+    name = found.name,
+    path = found.path,
+    workspace = (ws ~= 'default' or has_repo) and ws or nil,
+    addr = H.sock_for(found.name, ws),
+  }
 end
 
 --- Adds the folder at `path` to the projects, named after the folder. A name
@@ -231,8 +238,9 @@ end
 ---@return string? name of the new or existing project
 HueyProjects.add = function(path)
   path = vim.fs.normalize(vim.fn.fnamemodify(path, ':p'))
-  for _, p in ipairs(HueyProjects.list()) do
-    if H.same_path(p.path, path) then
+  local real = vim.fn.resolve(path)
+  for _, p in ipairs(H.load_store().list) do
+    if p.real == real then
       H.notify(("'%s' is already a project"):format(p.name))
       return p.name
     end
@@ -242,16 +250,21 @@ HueyProjects.add = function(path)
   if H.find(name) then
     name = vim.fs.basename(vim.fs.dirname(path)) .. '-' .. name
   end
-  if H.find(name) then
-    return H.notify(
-      ("name '%s' is taken: rename it in %s"):format(name, HueyProjects.config.store),
-      'ERROR'
-    )
-  end
+  local taken = ("name '%s' is taken: rename it in %s"):format(
+    name,
+    HueyProjects.config.store
+  )
+  if H.find(name) then return H.notify(taken, 'ERROR') end
 
-  local stored = vim.deepcopy(H.read_store())
-  stored[#stored + 1] = { name = name, path = path }
-  H.write_store(stored)
+  local added = H.update_store(function(stored)
+    -- another nvim may have added it since the list above was read
+    for _, p in ipairs(stored) do
+      if p.name == name then return end
+    end
+    stored[#stored + 1] = { name = name, path = path }
+    return stored
+  end)
+  if not added then return H.notify(taken, 'ERROR') end
   H.notify(("added '%s'"):format(name))
   return name
 end
@@ -264,9 +277,7 @@ end
 ---@param force boolean? discard unsaved changes in its servers
 ---@return boolean? true when removed
 HueyProjects.remove = function(name, force)
-  local stored = H.read_store()
-  local kept = vim.tbl_filter(function(p) return p.name ~= name end, stored)
-  if #kept == #stored then return H.no_project(name) end
+  if not H.find(name) then return H.no_project(name) end
   local current = HueyProjects.current()
   if current and current.name == name then
     return H.notify(
@@ -285,7 +296,9 @@ HueyProjects.remove = function(name, force)
     return H.notify(("can't remove %s: %s"):format(name, unsaved), 'ERROR')
   end
   vim.iter(socks):each(H.stop_one)
-  H.write_store(kept)
+  H.update_store(function(stored)
+    return vim.tbl_filter(function(p) return p.name ~= name end, stored)
+  end)
   return true
 end
 
@@ -319,17 +332,22 @@ end
 --- Every running server, in project order and then workspace order, with
 --- its address and its |HueyProjects.label()|. |huey.agents| looks for agents
 --- in these.
+---
+--- Each server is checked to answer. With `opts.probe = false` it is not:
+--- every socket in `server_dir` is listed, a stale one too, for a caller that
+--- is about to send each a request anyway, which fails just as fast for one
+--- that is gone (|HueyAgents.list()| says which answered).
+---@param opts { probe: boolean? }?
 ---@return { project: string, workspace: string, addr: string, label: string }[]
-HueyProjects.servers = function()
+HueyProjects.servers = function(opts)
+  local probe = not (opts and opts.probe == false)
+  if not H.server_dir_ok() then return {} end
   local out = {}
-  for _, p in ipairs(HueyProjects.list()) do
-    for _, ws in ipairs(H.running_workspaces(p.name)) do
-      out[#out + 1] = {
-        project = p.name,
-        workspace = ws,
-        addr = H.sock_for(p.name, ws),
-        label = HueyProjects.label(p.name, ws),
-      }
+  for _, p in ipairs(H.load_store().list) do
+    for _, ws in ipairs(H.running_workspaces(p.name, probe)) do
+      local w = H.workspace(p.name, ws)
+      out[#out + 1] =
+        { project = w.project, workspace = w.name, addr = w.addr, label = w.label }
     end
   end
   return out
@@ -463,8 +481,18 @@ end
 
 --- Workspaces of project `name`, the `default` one first: jj workspaces or
 --- git worktrees. Nil when the project is unknown or in no repo.
+---
+--- Each is a `huey.Workspace`: >
+---   {
+---     project = 'nvim',        -- the project's name
+---     name = 'feature',        -- `default` for the project's own folder
+---     path = '/…/feature',     -- its folder; '' when jj names none
+---     addr = '/…/feature.sock',-- its server's address, running or not
+---     label = 'nvim/feature',  -- see |HueyProjects.label()|
+---   }
+--- <
 ---@param name string
----@return { name: string, path: string }[]?
+---@return huey.Workspace[]?
 HueyProjects.workspaces = function(name) return H.workspaces_of({ name })[name] end
 
 --- Creates workspace `ws` for project `name` at
@@ -670,7 +698,7 @@ end
 
 H.default_config = vim.deepcopy(HueyProjects.config)
 
--- The store as last read, keyed by its mtime and size
+-- The store as last read, see `H.load_store()`
 H.store_cache = {}
 
 -- Folders under home that could be projects, as |HueyProjects.pick_add()|
@@ -849,9 +877,27 @@ H.create_commands = function()
 end
 
 -- Projects -------------------------------------------------------------------
-H.find = function(name)
-  return vim.iter(HueyProjects.list()):find(function(p) return p.name == name end)
+-- The record of workspace `ws` (default `default`) of project `name`, see
+-- |HueyProjects.workspaces()|
+---@class huey.Workspace
+---@field project string
+---@field name string `default` for the project's own folder
+---@field path string? its folder; nil when not known
+---@field addr string its server's address
+---@field label string
+H.workspace = function(name, ws, path)
+  ws = ws or 'default'
+  return {
+    project = name,
+    name = ws,
+    path = path,
+    addr = H.sock_for(name, ws),
+    label = HueyProjects.label(name, ws),
+  }
 end
+
+-- Project `name` as the store index holds it, or nil. Not a copy.
+H.find = function(name) return H.load_store().by_name[name] end
 
 H.no_project = function(name)
   H.notify(
@@ -860,15 +906,59 @@ H.no_project = function(name)
   )
 end
 
-H.same_path = function(a, b) return vim.fn.resolve(a) == vim.fn.resolve(b) end
-
--- The store is re-read only when the file changes
-H.read_store = function()
+-- The store, read and checked once each time it changes (keyed by its
+-- mtime and size): its projects in order, with their paths normalized, and by
+-- name. A project whose folder is already listed is left out quietly, one
+-- whose name is taken or with no name or path with a warning, once.
+---@class huey.StoreIndex
+---@field key string?
+---@field list { index: integer, name: string, path: string, real: string }[]
+---@field by_name table<string, { index: integer, name: string, path: string, real: string }>
+H.load_store = function()
   local store = HueyProjects.config.store
   local stat = vim.uv.fs_stat(store)
-  if not stat then return {} end
-  local key = ('%d:%d:%d'):format(stat.mtime.sec, stat.mtime.nsec, stat.size)
-  if H.store_cache.key == key then return H.store_cache.list end
+  local key = stat
+    and ('%d:%d:%d'):format(stat.mtime.sec, stat.mtime.nsec, stat.size)
+  if H.store_cache.list and H.store_cache.key == key then return H.store_cache end
+
+  local index = { key = key, list = {}, by_name = {} }
+  local real_seen, problems = {}, {}
+  for i, p in ipairs(stat and H.read_store() or {}) do
+    if
+      type(p) ~= 'table'
+      or type(p.name) ~= 'string'
+      or type(p.path) ~= 'string'
+    then
+      problems[#problems + 1] = ('entry %d has no name or path'):format(i)
+    else
+      local path = vim.fs.normalize(p.path)
+      local real = vim.fn.resolve(path)
+      if index.by_name[p.name] then
+        problems[#problems + 1] = ("'%s' is used twice"):format(p.name)
+      elseif not real_seen[real] then
+        real_seen[real] = true
+        local entry =
+          { index = #index.list + 1, name = p.name, path = path, real = real }
+        index.list[#index.list + 1] = entry
+        index.by_name[p.name] = entry
+      end
+    end
+  end
+  if #problems > 0 then
+    H.notify(
+      ('%s: %s; ignored those'):format(store, table.concat(problems, ', ')),
+      'WARN'
+    )
+  end
+  H.store_cache = index
+  return index
+end
+
+-- The store as it is on disk now: its decoded list, unchecked, or {} after a
+-- warning when it is not a JSON list
+H.read_store = function()
+  local store = HueyProjects.config.store
+  if not vim.uv.fs_stat(store) then return {} end
   local ok, decoded =
     pcall(vim.json.decode, table.concat(vim.fn.readfile(store), '\n'))
   if not ok or type(decoded) ~= 'table' then
@@ -876,17 +966,31 @@ H.read_store = function()
       ('%s is not a JSON list of projects: fix or delete it'):format(store),
       'WARN'
     )
-    decoded = {}
+    return {}
   end
-  H.store_cache = { key = key, list = decoded }
   return decoded
 end
 
-H.write_store = function(list)
-  local store = HueyProjects.config.store
+-- Changes the store: `fn` gets the list as it is on disk right now and
+-- returns the new one, or nil to leave it. Every nvim shares the file, so it
+-- is read again here rather than from the cache, and replaced whole by a
+-- rename, so a reader never sees half of it. Writes through a link to the
+-- file it points at, e.g. one in your dotfiles. True when written.
+H.update_store = function(fn)
+  local list = fn(H.read_store())
+  if not list then return false end
+  local store = vim.fn.resolve(HueyProjects.config.store)
   vim.fn.mkdir(vim.fs.dirname(store), 'p')
-  vim.fn.writefile(vim.split(vim.json.encode(list, { indent = '  ' }), '\n'), store)
+  local tmp = ('%s.%d.tmp'):format(store, vim.fn.getpid())
+  local lines = vim.split(vim.json.encode(list, { indent = '  ' }), '\n')
+  local ok = vim.fn.writefile(lines, tmp) == 0 and vim.uv.fs_rename(tmp, store)
   H.store_cache = {}
+  if not ok then
+    os.remove(tmp)
+    H.notify(("couldn't write %s"):format(store), 'ERROR')
+    return false
+  end
+  return true
 end
 
 -- Splits a label into project and workspace
@@ -987,13 +1091,17 @@ H.self_server = function()
   end
 end
 
--- Workspaces of project `name` whose server is running, `default` first
-H.running_workspaces = function(name)
+-- Workspaces of project `name` whose server is running, `default` first.
+-- Without `probe`, those with a socket, whether it answers or not.
+H.running_workspaces = function(name, probe)
+  if probe == nil then probe = true end
   local dir = HueyProjects.config.server_dir .. '/' .. name
   local out = {}
   for _, f in ipairs(vim.fn.isdirectory(dir) == 1 and vim.fn.readdir(dir) or {}) do
     local ws = f:match('^(.+)%.sock$')
-    if ws and H.probe(H.sock_for(name, ws)) then out[#out + 1] = ws end
+    if ws and (not probe or H.probe(H.sock_for(name, ws))) then
+      out[#out + 1] = ws
+    end
   end
   table.sort(out, function(a, b)
     if a == 'default' or b == 'default' then return a == 'default' and b ~= a end
@@ -1073,6 +1181,12 @@ H.workspaces_of = function(names)
   local lists, errors = vcs.list(repos)
   for _, err in pairs(errors) do
     H.notify(err, 'ERROR')
+  end
+  for name, list in pairs(lists) do
+    lists[name] = vim.tbl_map(
+      function(w) return H.workspace(name, w.name, w.path) end,
+      list
+    )
   end
   return lists
 end

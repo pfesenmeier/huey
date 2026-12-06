@@ -58,6 +58,7 @@
 ---@tag HueyAgents
 
 local rpc = require('huey.rpc')
+local Status = require('huey.status')
 
 local HueyAgents = {}
 local H = {}
@@ -127,17 +128,11 @@ HueyAgents.config = {
 ---@class huey.Agent
 ---@field server huey.Server the server its terminal is in, as `servers` gave it
 ---@field bufnr integer terminal buffer in that server
----@field icon string
+---@field icon string its state's icon, `·` when it has none
 ---@field text string what it says it is working on, else its prompt
 ---@field prompt string? what |HueyAgents.add()| started it with
----@field app string? who reports its status, e.g. `claude-code`
----@field state string? idle | working | done | blocked | error; nil before
----   its first status or once it clears it
----@field kind string? permission | question | auth, when blocked
----@field progress integer? 0-100, when working
----@field msg string? why it is blocked
----@field started integer? epoch seconds of its first status
----@field changed integer? epoch seconds its state last changed
+---@field status huey.Status? what it last reported through |huey.term|; nil
+---   before its first status or once it clears it. See |HueyTerm.get_status()|.
 
 --- The servers agents are looked for in: see `servers` of
 --- |HueyAgents.config|.
@@ -158,24 +153,29 @@ end
 ---
 --- With `on_done`, returns at once and passes the agents to it later, for
 --- polling in the background. Without, waits and returns them.
----@param on_done fun(agents: huey.Agent[])?
+---
+--- Also gives the addresses of the servers that answered, as a set: one that
+--- did not is not running, or hung.
+---@param on_done fun(agents: huey.Agent[], answered: table<string, true>)?
 ---@param servers huey.Server[]? where to look, instead of |HueyAgents.servers()|
 ---@return huey.Agent[]?
+---@return table<string, true>? answered
 HueyAgents.list = function(on_done, servers)
   servers = servers or HueyAgents.servers()
-  local results, pending, out = {}, #servers, nil
+  local results, pending, out, answered = {}, #servers, nil, {}
   local finish = function()
     out = {}
     for i, s in ipairs(servers) do
+      if results[i] then answered[s.addr] = true end
       H.add_rows(out, s, results[i] or {})
     end
-    if on_done then on_done(out) end
+    if on_done then on_done(out, answered) end
   end
 
   if pending == 0 then
     if on_done then return vim.schedule(finish) end
     finish()
-    return out
+    return out, answered
   end
   for i, s in ipairs(servers) do
     rpc.run(s.addr, H.code_list, {}, function(res)
@@ -187,7 +187,7 @@ HueyAgents.list = function(on_done, servers)
   if on_done then return end
   -- every server answers or gives up within 2 seconds
   vim.wait(rpc.timeout_ms + 1000, function() return out ~= nil end, 10)
-  return out or {}
+  return out or {}, answered
 end
 
 --- Starts the agent (`agent_cmd` of |HueyAgents.config| with `prompt`) in a
@@ -239,7 +239,7 @@ H.default_config = vim.deepcopy(HueyAgents.config)
 
 -- Lua run inside a server. Each gets its arguments as `...`.
 
--- Terminals with a status icon (see |huey.term|), plus running ones that
+-- Terminals with a status (see |huey.term|), plus running ones that
 -- reported a status before but have none now, and running ones
 -- `HueyAgents.add()` started that have not reported yet. Runs of the
 -- nvim-run skill report a status too, but they are no agents.
@@ -250,13 +250,12 @@ H.code_list = [[
     if vim.api.nvim_buf_is_valid(b) and vim.bo[b].buftype == 'terminal' and not vim.b[b].nvim_run then
       local prompt = vim.b[b].huey_prompt
       local running = vim.fn.jobwait({ vim.bo[b].channel }, 0)[1] == -1
-      local icon = term and (term.get_icon(b) or (term.is_agent(b) and '·'))
-        or (prompt and running and '·')
-      if icon then
+      local listed = term and (term.get_status(b) or term.is_agent(b))
+        or (prompt and running)
+      if listed then
         out[#out + 1] = {
           bufnr = b,
           name = vim.api.nvim_buf_get_name(b),
-          icon = icon,
           title = vim.b[b].term_title,
           prompt = prompt,
           program = vim.b[b].huey_program,
@@ -335,20 +334,14 @@ end
 -- Appends the agents `H.code_list` found in `server` to `out`
 H.add_rows = function(out, server, agents)
   for _, b in ipairs(agents) do
-    local status = b.status or {}
+    local status = b.status
     out[#out + 1] = {
       server = server,
       bufnr = b.bufnr,
-      icon = b.icon,
+      icon = status and Status.icon(status.state, status.progress) or '·',
       text = H.summary(b) or b.prompt or vim.fn.fnamemodify(b.name, ':~'),
       prompt = b.prompt,
-      app = status.app,
-      state = status.state,
-      kind = status.kind,
-      progress = status.progress,
-      msg = status.msg,
-      started = status.started,
-      changed = status.changed,
+      status = status,
     }
   end
   return out

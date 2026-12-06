@@ -11,10 +11,12 @@ local temp_roots = {}
 local repos = {}
 
 --- Loads the explorer in the child over a store listing `project_names`, with
---- `status` stubbed (no sockets probed) and `connect` recording its target as
---- a label, e.g. 'beta/feature'.
---- @param running table<string, boolean> which labels report 'running'; a
----   project reports running when any of its workspaces does
+--- `servers` and `status` stubbed (no sockets probed), `agents.list` finding
+--- no agents, and `connect` recording its target as a label, e.g.
+--- 'beta/feature'.
+--- @param running table<string, boolean> which labels have a server that
+---   answers (`_G.running` in the child); a project reports running when any
+---   of its workspaces does
 --- @param cwd string? project to chdir into first
 --- @param paths table<string, string>? project name -> path, for projects that
 ---   must be somewhere other than a fresh empty folder
@@ -32,17 +34,51 @@ local setup = function(running, cwd, paths)
 
   child.lua(
     [[
-    local o, running = ...
+    local o
+    o, _G.running = ...
     local projects = require('huey.projects')
     projects.setup(o)
     projects.status = function(name, ws)
-      if running[projects.label(name, ws)] then return 'running' end
+      if _G.running[projects.label(name, ws)] then return 'running' end
       if not ws then
-        for label in pairs(running) do
+        for label in pairs(_G.running) do
           if vim.startswith(label, name .. '/') then return 'running' end
         end
       end
       return 'stopped'
+    end
+    -- the servers of `_G.running`, at made-up addresses, in project order
+    projects.servers = function()
+      local out = {}
+      for _, p in ipairs(projects.list()) do
+        local wss = {}
+        for label, on in pairs(_G.running) do
+          local name, ws = label:match('^([^/]+)/(.+)$')
+          if on and (name or label) == p.name then wss[#wss + 1] = ws or 'default' end
+        end
+        table.sort(wss, function(a, b)
+          if a == 'default' or b == 'default' then return a == 'default' and b ~= a end
+          return a < b
+        end)
+        for _, ws in ipairs(wss) do
+          local label = projects.label(p.name, ws)
+          out[#out + 1] = { project = p.name, workspace = ws, addr = 'sock:' .. label, label = label }
+        end
+      end
+      return out
+    end
+    -- which of `servers` answer: those at made-up addresses
+    _G.answering = function(servers)
+      local out = {}
+      for _, s in ipairs(servers or projects.servers()) do
+        if s.addr:match('^sock:') then out[s.addr] = true end
+      end
+      return out
+    end
+    require('huey.agents').list = function(on_done, servers)
+      local answered = _G.answering(servers)
+      if not on_done then return {}, answered end
+      vim.schedule(function() on_done({}, answered) end)
     end
     _G.connected = {}
     projects.connect = function(name, ws)
@@ -273,6 +309,27 @@ T['projects']['a deleted line takes its marks with it'] = function()
   eq(child.get_lines(), { 'alpha', 'gamma' })
   eq(glyphs(), { '  ', '  ' })
   eq(#details(), 2)
+end
+
+T['projects']['= keeps a project whose line was edited'] = function()
+  local root = setup_prompts()
+  open()
+  press('jAx<Esc>=')
+  eq(stored_names(root), project_names)
+  eq(child.lua_get('#_G.prompts'), 0)
+  eq(
+    child.lua_get('_G.notes[1]'):find('renaming projects is not supported', 1, true)
+      ~= nil,
+    true
+  )
+end
+
+T['projects']['= keeps a project whose line was moved'] = function()
+  local root = setup_prompts()
+  open()
+  press('ddp=')
+  eq(stored_names(root), project_names)
+  eq(child.lua_get('#_G.prompts'), 0)
 end
 
 T['projects']['= keeps the current project'] = function()
@@ -571,23 +628,30 @@ local setup_agents = function(agents, answer)
       local name, ws = label:match('^([^/]+)/(.+)$')
       return { project = name or label, workspace = ws or 'default', addr = 'sock:' .. label, label = label }
     end
+    -- fixtures give the status fields flat, as they read best; agents nest them
+    local status_keys = { 'state', 'kind', 'progress', 'msg', 'app', 'started', 'changed' }
     local rows = function(label)
-      return vim.tbl_map(
-        function(g) return vim.tbl_extend('force', g, { server = server(label) }) end,
-        _G.agents[label] or {}
-      )
+      return vim.tbl_map(function(g)
+        local row = { server = server(label), bufnr = g.bufnr, icon = g.icon, text = g.text, prompt = g.prompt }
+        if g.state then
+          row.status = {}
+          for _, k in ipairs(status_keys) do row.status[k] = g[k] end
+        end
+        return row
+      end, _G.agents[label] or {})
     end
     -- starts no server: the address names the workspace
     projects.ensure = function(name, ws) return 'sock:' .. projects.label(name, ws) end
-    agents.list = function(on_done)
+    agents.list = function(on_done, servers)
       local labels = vim.tbl_keys(_G.agents)
       table.sort(labels)
       local out = {}
       for _, label in ipairs(labels) do
         vim.list_extend(out, rows(label))
       end
-      if not on_done then return out end
-      vim.schedule(function() on_done(out) end)
+      local answered = _G.answering(servers)
+      if not on_done then return out, answered end
+      vim.schedule(function() on_done(out, answered) end)
     end
     agents.add = function(addr, prompt)
       local label = addr:gsub('^sock:', '')
@@ -973,13 +1037,37 @@ T['agents']['= stops nothing when declined'] = function()
   eq(child.get_lines(), { '' })
 end
 
-T['agents']['= stops the later of two agents with the same line'] = function()
+T['agents']['= stops the agent whose line was deleted, of two with the same line'] = function()
   local twin = vim.tbl_extend('force', idle, { bufnr = 11 })
   setup_agents({ beta = { idle, twin } })
   open_beta_agents()
   press('dd=')
-  eq(child.lua_get('_G.removed'), { { 'beta', 11 } })
+  eq(child.lua_get('_G.removed'), { { 'beta', 9 } })
   eq(child.get_lines(), { 'review the diff' })
+end
+
+T['agents']['= stops the second of two agents with the same line'] = function()
+  local twin = vim.tbl_extend('force', idle, { bufnr = 11 })
+  setup_agents({ beta = { idle, twin } })
+  open_beta_agents()
+  press('jdd=')
+  eq(child.lua_get('_G.removed'), { { 'beta', 11 } })
+end
+
+T['agents']['= changes nothing for a line moved with ddp'] = function()
+  setup_agents({ beta = { working, idle } })
+  open_beta_agents()
+  press('ddp=')
+  eq(child.lua_get('_G.removed'), {})
+  eq(child.lua_get('_G.added'), {})
+end
+
+T['agents']['= keeps an agent whose line was edited'] = function()
+  setup_agents({ beta = { working, idle } })
+  open_beta_agents()
+  press('A more<Esc>=')
+  eq(child.lua_get('_G.removed'), {})
+  eq(child.lua_get('_G.added'), {})
 end
 
 T['agents']['<CR> opens the agent under the cursor'] = function()
@@ -1358,7 +1446,7 @@ T['status']['project tallies and paths line up in columns'] = function()
   local working_cols = screen_cols({ '∿1', '∿1' })
   eq(working_cols[1], working_cols[2])
   local paths = child.lua_get(
-    [[vim.tbl_map(function(p) return vim.fn.fnamemodify(p, ':~') end, _G.explorer.H.projects.paths)]]
+    [[vim.tbl_map(function(p) return vim.fn.fnamemodify(p, ':~') end, vim.tbl_map(function(r) return r.item.path end, _G.explorer.H.panes.projects.rows))]]
   )
   local path_cols = screen_cols(paths)
   eq(#path_cols, 3)
@@ -1369,7 +1457,7 @@ end
 
 T['status']['a project with one working agent shows working, not its server'] = function()
   setup_agents({ beta = { working } })
-  child.lua([[require('huey.projects').status = function() return 'running' end]])
+  child.lua([[_G.running = { alpha = true, beta = true, gamma = true }]])
   open()
   eq(glyph_chunks()[2], { '∿ ', 'DiagnosticInfo' })
 end
@@ -1404,7 +1492,7 @@ T['status']['every pane follows an agent that starts waiting on the user'] = fun
   -- the cursor stays on the agent it was on
   eq(cursor_line(), 2)
 
-  child.api.nvim_set_current_win(child.lua_get('_G.explorer.H.projects.win'))
+  child.api.nvim_set_current_win(child.lua_get('_G.explorer.H.panes.projects.win'))
   eq(tallies()[2], { { '⏸1', 'DiagnosticWarn' }, { '·1', 'Comment' } })
 end
 
@@ -1521,6 +1609,17 @@ T['workspace with agent']['= starts an agent in a workspace that already exists'
   eq(child.lua_get('_G.added'), { { 'beta', 'fix it' } })
   eq(prompted('CREATE'), false)
   eq(child.get_lines(), { 'default' })
+end
+
+T['workspace with agent']['= starts an agent from a prompt added to a workspace line'] = function()
+  local root, repo = setup_agents()
+  helpers.jj(repo, 'workspace', 'add', '--name', 'aaa', root .. '/aaa')
+  open_beta()
+  press('jA/fix it<Esc>=')
+  eq(jj_workspaces(repo), { 'aaa', 'default' })
+  eq(child.lua_get('_G.added'), { { 'beta/aaa', 'fix it' } })
+  eq(prompted('DELETE'), false)
+  eq(prompted('CREATE'), false)
 end
 
 T['workspace with agent']['= creates a workspace once for several agents'] = function()

@@ -54,6 +54,19 @@
   rev-parse`, and listing the workspaces of every project (completion, the
   workspace picker) asks every repo at once. Completing a workspace over 7
   projects went from about 155 ms to 30 ms.
+- The store is read and checked once each time it changes. A name used
+  twice, or an entry with no name or path, is ignored with a warning, once.
+  Before, a second project of the same name was silently unreachable.
+- Writing the store re-reads it first, so a project another server added in
+  the meantime is kept, and replaces it whole with a rename, so no reader
+  sees half a file. A store that is a link, e.g. into your dotfiles, is
+  written through the link.
+- `workspaces()` returns each workspace with its server's `addr`, its
+  `label` and its `project`, besides `name` and `path`.
+- `current()` also gives `addr`, the address of the server of the workspace
+  this nvim is in, to compare workspaces by.
+- `servers({ probe = false })` lists every socket in `server_dir` without
+  connecting to each, for a caller about to send each a request anyway.
 
 ### huey.explorer
 
@@ -64,6 +77,29 @@
   agent panes and tallies, which need the project and workspace those
   servers name. `huey.agents`' `list()` takes the servers to look in as a
   second argument.
+- Every line remembers what it was listed as, with an extmark. Of two agents
+  with the same line, deleting the first now stops the first; before, it
+  stopped the second. A line moved with `ddp` stays the same project,
+  workspace or agent.
+- An edited project line keeps its project, with a warning: before, it
+  removed the project from the list. An edited agent line keeps its agent.
+  Adding `/prompt` to a workspace's own line starts an agent there; before,
+  it also removed the workspace.
+- Each refresh reads the servers once: one request per socket, which also
+  tells which servers are running, instead of a probe and then a request.
+  The current project and workspace are worked out once per refresh rather
+  than once per line, and a workspace's glyph follows its server starting
+  or stopping while the pane is open.
+
+### huey.agents
+
+- An agent's status is the `status` field, a table as
+  `HueyTerm.get_status()` returns it, instead of the copied fields `state`,
+  `kind`, `progress`, `msg`, `app`, `started` and `changed`: read
+  `agent.status.state` for `agent.state`. Its `icon` is drawn locally from
+  it.
+- `list()` also gives the set of addresses of the servers that answered, as
+  a second value or a second argument to `on_done`.
 
 ### huey.presentation
 

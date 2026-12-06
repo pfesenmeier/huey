@@ -113,9 +113,14 @@ local add_term_code = [[
   if icon == vim.NIL then icon = nil end
   if title == vim.NIL then title = nil end
   _G.icons, _G.agents = _G.icons or {}, _G.agents or {}
+  -- the state each icon stands for, as huey.status draws them
+  local states = { ['∿'] = 'working', ['⏸'] = 'blocked', ['●'] = 'done', ['⊘'] = 'error', ['·'] = 'idle' }
   _G.HueyTerm = _G.HueyTerm or {
     get_icon = function(b) return _G.icons[b] end,
-    get_status = function() end,
+    get_status = function(b)
+      local state = states[_G.icons[b] or '']
+      return state and { state = state } or nil
+    end,
     is_agent = function(b) return _G.agents[b] == true end,
   }
   vim.cmd.enew()
@@ -225,6 +230,16 @@ T['M.list()']['falls back to the buffer name without a summary'] = function()
   local untitled = add_term(beta, '∿') -- title is the default `term://` name
   local fresh = add_term(beta, '⏸', '✳ Claude Code')
   eq(listed(), { { 'beta', untitled.name }, { 'beta', fresh.name } })
+end
+
+T['M.list()']['says which servers answered'] = function()
+  local root = setup_live()
+  start_server(root, 'beta')
+  local answered = child.lua_get([[select(2, _G.ha.list(nil, {
+    { addr = _G.addr('beta'), label = 'beta' },
+    { addr = _G.addr('gamma'), label = 'gamma' },
+  }))]])
+  eq(answered, { [child.lua_get("_G.addr('beta')")] = true })
 end
 
 T['M.list()']['skips a server without HueyTerm'] = function()
@@ -358,10 +373,14 @@ T['M.add()']['reports the status of the agent'] = function()
     { bot.bufnr }
   )
   local g = agents_of('beta')[1]
-  eq(
-    { g.state, g.kind, g.progress, g.msg, g.started, g.changed },
-    { 'blocked', 'permission', nil, 'run rm?', 10, 20 }
-  )
+  eq({
+    g.status.state,
+    g.status.kind,
+    g.status.progress,
+    g.status.msg,
+    g.status.started,
+    g.status.changed,
+  }, { 'blocked', 'permission', nil, 'run rm?', 10, 20 })
 end
 
 T['M.add()']['leaves out nvim-run terminals'] = function()
@@ -440,7 +459,7 @@ T['M.add()']['shows the title the status reports over the terminal title'] = fun
     { bot.bufnr }
   )
   local g = agents_of('beta')[1]
-  eq({ g.text, g.app }, { 'Status title', 'codex' })
+  eq({ g.text, g.status.app }, { 'Status title', 'codex' })
 end
 
 T['M.add()']['ignores a terminal title that is only the program name'] = function()

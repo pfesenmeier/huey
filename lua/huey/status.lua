@@ -67,12 +67,12 @@ end
 
 --- The state, with why it is blocked or how far along it is, e.g.
 --- `blocked(permission)` or `working 40%`.
---- @param agent { state: string, kind: string?, progress: integer? }
+--- @param st huey.Status
 --- @return string
-Status.state = function(agent)
-  local state = agent.state .. (agent.kind and ('(' .. agent.kind .. ')') or '')
-  if agent.state == 'working' and agent.progress then
-    state = state .. ' ' .. agent.progress .. '%'
+Status.state = function(st)
+  local state = st.state .. (st.kind and ('(' .. st.kind .. ')') or '')
+  if st.state == 'working' and st.progress then
+    state = state .. ' ' .. st.progress .. '%'
   end
   return state
 end
