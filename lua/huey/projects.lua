@@ -109,6 +109,7 @@
 ---@tag HueyProjects
 
 local rpc = require('huey.rpc')
+local servers = require('huey.servers')
 local vcs = require('huey.vcs')
 
 local HueyProjects = {}
@@ -127,8 +128,8 @@ HueyProjects.setup = function(config)
   _G.HueyProjects = HueyProjects
   HueyProjects.config = vim.tbl_extend('force', H.default_config, config or {})
   H.store_cache = {}
-  H.server_dir_warned = {}
-  H.server_dir_ok()
+  H.pool = nil
+  H.servers().trusted()
   H.create_commands()
 end
 
@@ -289,13 +290,12 @@ HueyProjects.remove = function(name, force)
   end
   local socks = vim.tbl_map(
     function(ws) return H.sock_for(name, ws) end,
-    H.running_workspaces(name)
+    H.servers().running(name)
   )
-  local unsaved = not force and H.unsaved_in(socks)
-  if unsaved then
-    return H.notify(("can't remove %s: %s"):format(name, unsaved), 'ERROR')
+  local stopped, why = H.servers().stop(socks, force)
+  if not stopped then
+    return H.notify(("can't remove %s: %s"):format(name, why), 'ERROR')
   end
-  vim.iter(socks):each(H.stop_one)
   H.update_store(function(stored)
     return vim.tbl_filter(function(p) return p.name ~= name end, stored)
   end)
@@ -322,9 +322,9 @@ end
 HueyProjects.status = function(name, ws)
   local up
   if ws then
-    up = H.probe(H.sock_for(name, ws))
+    up = H.servers().probe(H.sock_for(name, ws))
   else
-    up = #H.running_workspaces(name) > 0
+    up = #H.servers().running(name) > 0
   end
   return up and 'running' or 'stopped'
 end
@@ -341,10 +341,9 @@ end
 ---@return { project: string, workspace: string, addr: string, label: string }[]
 HueyProjects.servers = function(opts)
   local probe = not (opts and opts.probe == false)
-  if not H.server_dir_ok() then return {} end
   local out = {}
   for _, p in ipairs(H.load_store().list) do
-    for _, ws in ipairs(H.running_workspaces(p.name, probe)) do
+    for _, ws in ipairs(H.servers().running(p.name, probe)) do
       local w = H.workspace(p.name, ws)
       out[#out + 1] =
         { project = w.project, workspace = w.name, addr = w.addr, label = w.label }
@@ -364,7 +363,7 @@ HueyProjects.ensure = function(name, ws)
   local project = H.find(name)
   if not project then return H.no_project(name) end
   local addr = H.sock_for(name, ws)
-  if H.probe(addr) then return addr end
+  if H.servers().probe(addr) then return addr end
 
   local path = project.path
   if ws ~= 'default' then
@@ -372,7 +371,7 @@ HueyProjects.ensure = function(name, ws)
     if not found then return end
     path = found.path
   end
-  if not H.spawn(addr, path) then return end
+  if not H.servers().start(addr, path) then return end
   return addr
 end
 
@@ -395,9 +394,9 @@ end
 ---@param force boolean? discard unsaved changes
 ---@return boolean? true when stopped
 HueyProjects.stop = function(name, ws, force)
-  local all = ws and { ws } or H.running_workspaces(name)
+  local all = ws and { ws } or H.servers().running(name)
   local socks = vim.tbl_filter(
-    H.probe,
+    H.servers().probe,
     vim.tbl_map(function(w) return H.sock_for(name, w) end, all)
   )
   if #socks == 0 then
@@ -406,14 +405,13 @@ HueyProjects.stop = function(name, ws, force)
       'WARN'
     )
   end
-  local unsaved = not force and H.unsaved_in(socks)
-  if unsaved then
+  local stopped, why = H.servers().stop(socks, force)
+  if not stopped then
     return H.notify(
-      ("can't stop %s: %s"):format(HueyProjects.label(name, ws), unsaved),
+      ("can't stop %s: %s"):format(HueyProjects.label(name, ws), why),
       'ERROR'
     )
   end
-  vim.iter(socks):each(H.stop_one)
   return true
 end
 
@@ -457,12 +455,7 @@ end
 ---   local cwd = HueyProjects.run('nvim', 'feature', 'return vim.fn.getcwd()')
 --- <
 HueyProjects.run = function(name, ws, code, args, on_done)
-  local sock = H.sock_for(name, ws)
-  if not rpc.is_self(sock) and not H.server_dir_ok() then
-    if on_done then vim.schedule(function() on_done(nil) end) end
-    return
-  end
-  return rpc.run(sock, code, args, on_done)
+  return H.servers().run(H.sock_for(name, ws), code, args, on_done)
 end
 
 -- Workspaces -----------------------------------------------------------------
@@ -576,10 +569,9 @@ HueyProjects.remove_workspace = function(name, ws, force)
   end
 
   local sock = H.sock_for(name, ws)
-  if H.probe(sock) then
-    local unsaved = not force and H.unsaved_in({ sock })
-    if unsaved then return refuse(unsaved) end
-    H.stop_one(sock)
+  if H.servers().probe(sock) then
+    local stopped, why = H.servers().stop({ sock }, force)
+    if not stopped then return refuse(why) end
   end
   local path = exists and found.path or nil
   local ok, err = vcs[kind].remove(H.find(name).path, ws, path)
@@ -740,19 +732,6 @@ H.code_show_ui = [[
   vim.api.nvim_buf_call(buf, function() vim.fn.jobstart(prog, { term = true }) end)
   vim.cmd.buffer(buf)
   return buf
-]]
-
--- Names of the buffers with unsaved changes, which stopping the server with
--- `qa!` would lose
-H.code_unsaved = [[
-  local out = {}
-  for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.bo[b].modified and vim.bo[b].buftype == '' then
-      local name = vim.api.nvim_buf_get_name(b)
-      out[#out + 1] = name == '' and '[No Name]' or vim.fn.fnamemodify(name, ':~:.')
-    end
-  end
-  return out
 ]]
 
 -- Helper functionality =======================================================
@@ -1027,145 +1006,22 @@ H.complete_labels = function()
 end
 
 -- Servers --------------------------------------------------------------------
-H.sock_for = function(name, ws)
-  return HueyProjects.config.server_dir
-    .. '/'
-    .. name
-    .. '/'
-    .. (ws or 'default')
-    .. '.sock'
-end
 
--- Whether servers may listen in `server_dir`: true when it is a folder of
--- this user's that no one else can use, creating it or tightening its mode
--- as needed. Otherwise a socket there may be someone else's, who would see the
--- Lua sent to it and could take over the UI on `:connect`, so it is false,
--- after saying why once.
-H.server_dir_ok = function()
+-- The pool of servers in `server_dir`, made again when it changes
+H.servers = function()
   local dir = HueyProjects.config.server_dir
-  if not vim.uv.fs_lstat(dir) then vim.fn.mkdir(dir, 'p', tonumber('700', 8)) end
-  local stat = vim.uv.fs_lstat(dir)
-  local why
-  if not stat then
-    why = "couldn't be created"
-  elseif stat.type ~= 'directory' then
-    why = 'is not a folder'
-  elseif stat.uid ~= vim.uv.getuid() then
-    why = 'belongs to another user'
-  elseif bit.band(stat.mode, tonumber('077', 8)) ~= 0 then
-    if not vim.uv.fs_chmod(dir, tonumber('700', 8)) then
-      why = 'is open to other users and its mode could not be set to 700'
-    end
-  end
-  if not why then return true end
-  if not H.server_dir_warned[why] then
-    H.server_dir_warned[why] = true
-    local msg = '`server_dir` %s %s, so no servers are used: remove it, or set '
-      .. 'another `server_dir`'
-    H.notify(msg:format(dir, why), 'ERROR')
-  end
-  return false
+  if not H.pool or H.pool.dir ~= dir then H.pool = servers.new(dir, H.notify) end
+  return H.pool
 end
 
--- Reasons `H.server_dir_ok()` has already given
-H.server_dir_warned = {}
-
-H.probe = function(sock)
-  if not vim.uv.fs_stat(sock) then return false end
-  if not H.server_dir_ok() then return false end
-  local ok, chan = pcall(vim.fn.sockconnect, 'pipe', sock, { rpc = true })
-  if not ok or chan == 0 then return false end
-  pcall(vim.fn.chanclose, chan)
-  return true
-end
+-- Address of the server of workspace `ws` of project `name`
+H.sock_for = function(name, ws) return H.servers().addr(name, ws) end
 
 -- Project and workspace this process serves, or nil when it is no project
 -- server (the nvim you started yourself)
 H.self_server = function()
-  local prefix = HueyProjects.config.server_dir .. '/'
-  for _, addr in ipairs(vim.fn.serverlist()) do
-    if vim.startswith(addr, prefix) then
-      local name, ws = addr:sub(#prefix + 1):match('^([^/]+)/([^/]+)%.sock$')
-      if name and H.find(name) then return name, ws end
-    end
-  end
-end
-
--- Workspaces of project `name` whose server is running, `default` first.
--- Without `probe`, those with a socket, whether it answers or not.
-H.running_workspaces = function(name, probe)
-  if probe == nil then probe = true end
-  local dir = HueyProjects.config.server_dir .. '/' .. name
-  local out = {}
-  for _, f in ipairs(vim.fn.isdirectory(dir) == 1 and vim.fn.readdir(dir) or {}) do
-    local ws = f:match('^(.+)%.sock$')
-    if ws and (not probe or H.probe(H.sock_for(name, ws))) then
-      out[#out + 1] = ws
-    end
-  end
-  table.sort(out, function(a, b)
-    if a == 'default' or b == 'default' then return a == 'default' and b ~= a end
-    return a < b
-  end)
-  return out
-end
-
-H.spawn = function(sock, path)
-  -- macOS caps a socket path at 104 bytes; nvim would fail to listen
-  if #sock > 103 then
-    local fix = 'use a shorter project or workspace name, or a shorter `server_dir`'
-    H.notify(('socket path is too long (%d bytes): %s'):format(#sock, fix), 'ERROR')
-    return false
-  end
-  if not H.server_dir_ok() then return false end
-  vim.fn.mkdir(vim.fs.dirname(sock), 'p', tonumber('700', 8))
-  -- progpath, not 'nvim': run the same nvim binary as this one
-  vim.fn.jobstart({
-    vim.v.progpath ~= '' and vim.v.progpath or 'nvim',
-    '--listen',
-    sock,
-    '--headless',
-    '--cmd',
-    'cd ' .. vim.fn.fnameescape(path),
-    -- A headless server has no terminal to ask for its background color, so
-    -- it would default to dark. Copy this one's, which came from the terminal.
-    '--cmd',
-    'set background=' .. vim.o.background,
-  }, { detach = true })
-  if not vim.wait(2000, function() return H.probe(sock) end, 50) then
-    local fix = ('run `nvim --headless --listen %s` in %s to see why'):format(
-      sock,
-      path
-    )
-    H.notify(('the server did not start in 2 seconds: %s'):format(fix), 'ERROR')
-    return false
-  end
-  return true
-end
-
--- Why the servers at `socks` can't be stopped without losing work: the
--- buffers with unsaved changes in them. Nil when there are none, or a server
--- doesn't answer; a hung server must still be stoppable.
-H.unsaved_in = function(socks)
-  local names = {}
-  for _, sock in ipairs(socks) do
-    vim.list_extend(names, rpc.run(sock, H.code_unsaved) or {})
-  end
-  if #names == 0 then return end
-  return ('unsaved changes in %s. Save them, or force it with !'):format(
-    table.concat(names, ', ')
-  )
-end
-
--- Stops the server at `sock` with `qa!`, which discards unsaved changes:
--- callers check `H.unsaved_in()` first
-H.stop_one = function(sock)
-  local ok, chan = pcall(vim.fn.sockconnect, 'pipe', sock, { rpc = true })
-  if not ok or chan == 0 then return end
-  pcall(vim.rpcnotify, chan, 'nvim_command', 'qa!')
-  pcall(vim.fn.chanclose, chan)
-  vim.wait(1000, function() return not H.probe(sock) end, 50)
-  pcall(os.remove, sock)
+  local name, ws = H.servers().serving()
+  if name and H.find(name) then return name, ws end
 end
 
 -- Workspaces -----------------------------------------------------------------
