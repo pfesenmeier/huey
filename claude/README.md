@@ -8,7 +8,7 @@ reach that Neovim through `$NVIM`, which Neovim sets in its terminals.
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey). The plugin
+⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). The plugin
 is independent of huey's Neovim modules: it works with any Neovim 0.10 or
 later. With `huey.term` set up, `nvim-run` shows a run's state in the tabline.
 
@@ -53,11 +53,11 @@ rather than a path: "the errors in my editor", "this file", "my selection",
 ## Installation
 
 ```sh
-claude plugin marketplace add pfesenmeier/huey
+claude plugin marketplace add pfesenmeier/huey.nvim
 claude plugin install huey@huey
 ```
 
-Or inside Claude Code: `/plugin marketplace add pfesenmeier/huey`, then
+Or inside Claude Code: `/plugin marketplace add pfesenmeier/huey.nvim`, then
 `/plugin install huey@huey`.
 
 To install it from your settings, so every machine with your dotfiles gets
@@ -66,7 +66,7 @@ it, add to `~/.claude/settings.json`:
 ```json
 {
   "extraKnownMarketplaces": {
-    "huey": { "source": { "source": "github", "repo": "pfesenmeier/huey" } }
+    "huey": { "source": { "source": "github", "repo": "pfesenmeier/huey.nvim" } }
   },
   "enabledPlugins": {
     "huey@huey": true

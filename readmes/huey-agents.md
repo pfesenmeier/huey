@@ -6,7 +6,7 @@ See more details in [Features](#features) and [Documentation](../doc/huey-agents
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey). See its
+⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). See its
 page for installation, dependencies and common design principles.
 
 ---
@@ -79,7 +79,7 @@ HueyAgents.add(HueyProjects.ensure('app', 'login'), 'fix the login bug')
 
 ## Installation
 
-Part of [huey](https://github.com/pfesenmeier/huey); install that.
+Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that.
 
 Needs no other module. Set up [huey.projects](huey-projects.md) to find
 agents in every workspace, and [huey.term](huey-term.md) in your config for

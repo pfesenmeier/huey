@@ -6,7 +6,7 @@ See more details in [Features](#features) and [Documentation](../doc/huey-presen
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey). See its
+⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). See its
 page for installation, dependencies and common design principles.
 
 ---
@@ -59,7 +59,7 @@ Agents side by side
 
 ## Installation
 
-Part of [huey](https://github.com/pfesenmeier/huey); install that. Needs no
+Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that. Needs no
 other module.
 
 ## Setup
