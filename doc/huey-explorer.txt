@@ -115,11 +115,17 @@ every change of every pane and applies them after one confirm prompt, as in
 until the explorer closes, so you can delete a workspace in two projects,
 go back to the project pane and press `=` once for both.
 
+Each line remembers what it was listed as, so a line you move (`ddp`) is
+still the same project, workspace or agent, and of two lines that read the
+same, the one you delete is the one that goes.
+
 Projects pane:
 - Delete a line: drop the project from the list. Its servers stop, taking
   their agents with them; nothing on disk is touched. Pinned projects and
   the current one stay.
 - Adding projects here is not supported: use `:HueyProjectAdd`.
+- Renaming one isn't either: an edited line keeps its project. Rename it
+  in the `store` of |HueyProjects.config|.
 
 Workspaces pane:
 - Add a line `name`: create the workspace at
@@ -133,6 +139,7 @@ Workspaces pane:
   then forget it and delete its folder (|HueyProjects.remove_workspace()|).
   A git worktree with uncommitted changes, `default` and the current
   workspace are never removed.
+- Add `/prompt` to a workspace's line: start an agent in it.
 - Rename a line: delete the old workspace and create the new one.
 
 Agents pane of one workspace:
@@ -141,6 +148,7 @@ Agents pane of one workspace:
   the server if needed. What the server shows does not change. The agent is listed with its prompt until it reports a
   status.
 - Delete a line: delete the agent's terminal buffer, which stops it.
+- An edited line keeps its agent.
 
 Agent panes that span servers (opened with `<Tab>`) can only stop agents.
 
@@ -221,12 +229,12 @@ What travels where:
    |nvim_ui_send()|, so your terminal emulator can show it.
 
 3. HueyExplorer to every server. The explorer runs in the server the UI is
-   attached to. To list agents it finds the running servers by probing the
-   sockets in `server_dir`, and sends each one a msgpack-RPC
-   `nvim_exec_lua` request over its socket. The chunk runs in that server
+   attached to. To list agents it sends a msgpack-RPC `nvim_exec_lua`
+   request over every socket in `server_dir`. The chunk runs in that server
    and returns its terminal buffers with their |huey.term| status, terminal
    title and starting prompt. Requests go out at once without blocking and
-   give up after 2 seconds, so a hung server cannot freeze the editor.
+   give up after 2 seconds, so a hung server cannot freeze the editor. A
+   server that does not answer counts as not running.
 
 4. Actions. `=` and `<CR>` send the same kind of request: start an agent
    (a new terminal running `agent_cmd`), delete its terminal, switch to
@@ -239,6 +247,27 @@ What travels where:
 
 Because statuses travel only as OSC 7501, Windows is not supported: ConPTY,
 which nvim's terminal runs on there, drops the sequence.
+
+------------------------------------------------------------------------------
+A floating pane. `rows` is what each line stood for when the pane was last
+listed: `text` the line as listed, `item` the project, workspace or agent.
+Panes open in levels, left to right: projects, then the workspaces of
+`project`, then the agents of `workspace` of `project` (every workspace of
+`project` without `workspace`, every project without either). An agent
+pane opens from the pane in window `parent` and hides every pane left of
+it until it closes.
+Class ~
+{huey.Pane}
+Fields ~
+{kind} '`(projects)`'|'workspaces'|'agents'
+{buf} `(integer)`
+{win} `(integer?)`
+{rows} `({ text: string, item: table }[])`
+{width} `(integer?)`
+{project} `(string?)`
+{workspace} `(string?)`
+{label} `(string?)` agent panes: what they list, e.g. `beta/*`
+{parent} `(integer?)` agent panes: the window they opened from
 
 ------------------------------------------------------------------------------
 What one pane's edits would do: `changes` lists them for the prompt, one

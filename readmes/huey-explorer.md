@@ -109,11 +109,11 @@ flowchart TB
 2. **Server to your terminal.** The server your UI is attached to forwards
    the most urgent status of its terminals to your terminal emulator.
 3. **Explorer to every server.** The explorer runs in the server your UI is
-   attached to. It finds running servers by probing the sockets in
-   `server_dir` and sends each a msgpack-RPC `nvim_exec_lua` request. The
-   chunk runs in that server and returns its terminals with their status,
-   title and starting prompt. Requests don't block and give up after 2
-   seconds, so a hung server can't freeze the editor.
+   attached to. It sends a msgpack-RPC `nvim_exec_lua` request over every
+   socket in `server_dir`. The chunk runs in that server and returns its
+   terminals with their status, title and starting prompt. Requests don't
+   block and give up after 2 seconds, so a hung server can't freeze the
+   editor. A server that doesn't answer counts as not running.
 4. **Actions.** `=` and `<CR>` send the same kind of request: start an agent,
    delete its terminal, switch to its buffer before `:connect`, or quit a
    server. A server that isn't running is started first.

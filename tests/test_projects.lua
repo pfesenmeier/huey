@@ -207,6 +207,41 @@ T['M.list()']['skips a path listed twice'] = function()
   eq(names(), project_names)
 end
 
+--- Collects notifications in the child's `_G.notes`.
+local catch_notes = function()
+  child.lua('_G.notes = {}; vim.notify = function(m) table.insert(_G.notes, m) end')
+end
+
+T['M.list()']['ignores a second project of the same name, and says so'] = function()
+  local root = setup_ws({})
+  local store = root .. '/projects.json'
+  local spec = vim.json.decode(vim.fn.readfile(store)[1])
+  spec[#spec + 1] = { name = 'beta', path = root .. '/elsewhere' }
+  vim.fn.writefile({ vim.json.encode(spec) }, store)
+  catch_notes()
+  eq(names(), project_names)
+  eq(child.lua_get('_G.projects.H.find("beta").path'), root .. '/beta')
+  eq(child.lua_get('#_G.notes'), 1)
+  eq(child.lua_get('_G.notes[1]'):find("'beta' is used twice", 1, true) ~= nil, true)
+  -- once per change of the file, not on every read
+  names()
+  eq(child.lua_get('#_G.notes'), 1)
+end
+
+T['M.list()']['ignores an entry with no name or path'] = function()
+  local root = setup_ws({})
+  local store = root .. '/projects.json'
+  local spec = vim.json.decode(vim.fn.readfile(store)[1])
+  table.insert(spec, 2, { name = 'nowhere' })
+  vim.fn.writefile({ vim.json.encode(spec) }, store)
+  catch_notes()
+  eq(names(), project_names)
+  eq(
+    child.lua_get('_G.notes[1]'):find('entry 2 has no name or path', 1, true) ~= nil,
+    true
+  )
+end
+
 T['M.list()']['is empty without a store file'] = function()
   child.lua('require("huey.projects").setup(...)', { { store = vim.fn.tempname() } })
   eq(child.lua_get('require("huey.projects").list()'), {})
@@ -243,6 +278,34 @@ T['M.add()']['does not add a path twice'] = function()
   -- trailing slash, as a picker or `:HueyProjectAdd` might give it
   eq(child.lua_get('_G.projects.add(...)', { root .. '/beta/' }), 'beta')
   eq(#stored(root), 4)
+end
+
+T['M.add()']['writes through a link to the store'] = function()
+  local root = setup_ws({})
+  local store, real = root .. '/projects.json', root .. '/dotfiles.json'
+  vim.uv.fs_rename(store, real)
+  vim.uv.fs_symlink(real, store)
+  vim.fn.mkdir(root .. '/new', 'p')
+  eq(child.lua_get('_G.projects.add(...)', { root .. '/new' }), 'new')
+  eq(vim.uv.fs_lstat(store).type, 'link')
+  eq(#stored(root), 5)
+  -- no temporary file left behind
+  eq(vim.fn.glob(root .. '/*.tmp'), '')
+end
+
+T['M.add()']['keeps what another server added since the list was read'] = function()
+  local root = setup_ws({})
+  eq(#child.lua_get('_G.projects.list()'), 4)
+  -- another server adds one after this one read the list
+  local list = stored(root)
+  list[#list + 1] = { name = 'elsewhere', path = root .. '/elsewhere' }
+  vim.fn.writefile({ vim.json.encode(list) }, root .. '/projects.json')
+  vim.fn.mkdir(root .. '/new', 'p')
+  eq(child.lua_get('_G.projects.add(...)', { root .. '/new' }), 'new')
+  eq(
+    vim.tbl_map(function(p) return p.name end, stored(root)),
+    { 'alpha', 'beta', 'gamma', 'delta', 'elsewhere', 'new' }
+  )
 end
 
 T['M.add()']['sees projects another server added'] = function()

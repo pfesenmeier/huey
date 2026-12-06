@@ -112,11 +112,17 @@
 --- until the explorer closes, so you can delete a workspace in two projects,
 --- go back to the project pane and press `=` once for both.
 ---
+--- Each line remembers what it was listed as, so a line you move (`ddp`) is
+--- still the same project, workspace or agent, and of two lines that read the
+--- same, the one you delete is the one that goes.
+---
 --- Projects pane:
 --- - Delete a line: drop the project from the list. Its servers stop, taking
 ---   their agents with them; nothing on disk is touched. Pinned projects and
 ---   the current one stay.
 --- - Adding projects here is not supported: use `:HueyProjectAdd`.
+--- - Renaming one isn't either: an edited line keeps its project. Rename it
+---   in the `store` of |HueyProjects.config|.
 ---
 --- Workspaces pane:
 --- - Add a line `name`: create the workspace at
@@ -130,6 +136,7 @@
 ---   then forget it and delete its folder (|HueyProjects.remove_workspace()|).
 ---   A git worktree with uncommitted changes, `default` and the current
 ---   workspace are never removed.
+--- - Add `/prompt` to a workspace's line: start an agent in it.
 --- - Rename a line: delete the old workspace and create the new one.
 ---
 --- Agents pane of one workspace:
@@ -138,6 +145,7 @@
 ---   the server if needed. What the server shows does not change. The agent is listed with its prompt until it reports a
 ---   status.
 --- - Delete a line: delete the agent's terminal buffer, which stops it.
+--- - An edited line keeps its agent.
 ---
 --- Agent panes that span servers (opened with `<Tab>`) can only stop agents.
 ---@tag HueyExplorer-manipulation
@@ -216,12 +224,12 @@
 ---    |nvim_ui_send()|, so your terminal emulator can show it.
 ---
 --- 3. HueyExplorer to every server. The explorer runs in the server the UI is
----    attached to. To list agents it finds the running servers by probing the
----    sockets in `server_dir`, and sends each one a msgpack-RPC
----    `nvim_exec_lua` request over its socket. The chunk runs in that server
+---    attached to. To list agents it sends a msgpack-RPC `nvim_exec_lua`
+---    request over every socket in `server_dir`. The chunk runs in that server
 ---    and returns its terminal buffers with their |huey.term| status, terminal
 ---    title and starting prompt. Requests go out at once without blocking and
----    give up after 2 seconds, so a hung server cannot freeze the editor.
+---    give up after 2 seconds, so a hung server cannot freeze the editor. A
+---    server that does not answer counts as not running.
 ---
 --- 4. Actions. `=` and `<CR>` send the same kind of request: start an agent
 ---    (a new terminal running `agent_cmd`), delete its terminal, switch to
@@ -243,22 +251,50 @@ local status = require('huey.status')
 local HueyExplorer = {}
 local H = {}
 
+-- Decorations: glyphs, tallies, paths
 H.ns = vim.api.nvim_create_namespace('HueyExplorer')
+-- One mark per listed line, whose id is the line's place in `pane.rows`: it
+-- follows the line through edits, so `H.diff()` knows which line is which
+H.id_ns = vim.api.nvim_create_namespace('HueyExplorerIds')
 
---- Project pane; `names` is the project name on each line as last read from
---- the store
-H.projects = { win = nil, buf = nil, names = {} }
+-- Data ------------------------------------------------------------------------
 
---- Workspace pane for `project`; `names` is the workspace on each line as last
---- read from jj or git
-H.workspaces = { win = nil, buf = nil, project = nil, names = {} }
+--- What the panes show, read once per refresh rather than once per line.
+--- `running` holds the labels (see |HueyProjects.label()|) of the servers
+--- that answered the last read, `running_projects` their project names.
+--- Agents are indexed by their server's label and by project. `current` is
+--- the label of the workspace this nvim is in.
+--- @class huey.ExplorerModel
+--- @field agents huey.Agent[]
+--- @field by_label table<string, huey.Agent[]>
+--- @field by_project table<string, huey.Agent[]>
+--- @field running table<string, true>
+--- @field running_projects table<string, true>
+--- @field current { name: string, index: integer, label: string }?
+H.model = nil
 
---- Agent pane for the agents of `workspace` of `project`, every workspace of
---- `project` when there is no `workspace`, or every project when there is
---- neither. It opens from the pane in window `parent` and hides every pane
---- left of it until it closes. `agents` is the agent on each line as last
---- read from the servers.
-H.agents = { win = nil, buf = nil, agents = {} }
+--- A floating pane. `rows` is what each line stood for when the pane was last
+--- listed: `text` the line as listed, `item` the project, workspace or agent.
+--- Panes open in levels, left to right: projects, then the workspaces of
+--- `project`, then the agents of `workspace` of `project` (every workspace of
+--- `project` without `workspace`, every project without either). An agent
+--- pane opens from the pane in window `parent` and hides every pane left of
+--- it until it closes.
+--- @class huey.Pane
+--- @field kind 'projects'|'workspaces'|'agents'
+--- @field buf integer
+--- @field win integer?
+--- @field rows { text: string, item: table }[]
+--- @field width integer?
+--- @field project string?
+--- @field workspace string?
+--- @field label string? agent panes: what they list, e.g. `beta/*`
+--- @field parent integer? agent panes: the window they opened from
+
+--- The pane open at each level, if any.
+--- @type table<'projects'|'workspaces'|'agents', huey.Pane>
+H.panes = {}
+H.levels = { 'projects', 'workspaces', 'agents' }
 
 --- Every workspace pane by project and agent pane by label opened since the
 --- explorer opened, shown or not, so edits made in one are not lost when you
@@ -266,9 +302,7 @@ H.agents = { win = nil, buf = nil, agents = {} }
 --- when the explorer closes.
 H.kept = { workspaces = {}, agents = {} }
 
---- Every agent in a running server as last read, and the timer that re-reads
---- them while the explorer is open.
-H.all = {}
+--- The timer that re-reads the agents while the explorer is open.
 H.timer = nil
 
 --- True while the timer's read is waiting on the servers, so a slow one never
@@ -281,12 +315,101 @@ local refresh_ms = 1000
 
 H.is_open = function(win) return win ~= nil and vim.api.nvim_win_is_valid(win) end
 
+--- The window of the pane at level `kind`, if it is open.
+H.win_of = function(kind)
+  local pane = H.panes[kind]
+  return pane and H.is_open(pane.win) and pane.win or nil
+end
+
+--- Windows of the open panes, left to right.
+--- @return integer[]
+H.wins = function()
+  local out = {}
+  for _, kind in ipairs(H.levels) do
+    out[#out + 1] = H.win_of(kind)
+  end
+  return out
+end
+
+-- Model -----------------------------------------------------------------------
+
+--- The servers to look for agents in: those of |huey.projects|, which name
+--- the project and workspace each agent is in, whatever `servers` of
+--- |HueyAgents.config| says. Not probed: the read itself says which answer.
+--- @return { project: string, workspace: string, addr: string, label: string }[]
+H.servers = function() return projects.servers({ probe = false }) end
+
+--- Builds `H.model` from a read of `servers`.
+--- @param list huey.Agent[]
+--- @param answered table<string, true>? addresses that answered
+H.set_model = function(servers, list, answered)
+  answered = answered or {}
+  local m = {
+    agents = list,
+    by_label = {},
+    by_project = {},
+    running = {},
+    running_projects = {},
+  }
+  for _, s in ipairs(servers) do
+    if answered[s.addr] then
+      m.running[s.label] = true
+      m.running_projects[s.project] = true
+    end
+  end
+  for _, g in ipairs(list) do
+    local label = g.server.label or g.server.addr
+    m.by_label[label] = m.by_label[label] or {}
+    table.insert(m.by_label[label], g)
+    if g.server.project then
+      m.by_project[g.server.project] = m.by_project[g.server.project] or {}
+      table.insert(m.by_project[g.server.project], g)
+    end
+  end
+  local current = projects.current()
+  if current then
+    m.current = {
+      name = current.name,
+      index = current.index,
+      label = projects.label(current.name, current.workspace),
+    }
+  end
+  H.model = m
+  H.status_count = #list
+end
+
+--- Re-reads every agent from the servers, waiting for them. For what you just
+--- did; the timer reads in the background (`H.refresh()`).
+H.fetch = function()
+  H.reads = H.reads + 1
+  local servers = H.servers()
+  local list, answered = agents.list(nil, servers)
+  H.set_model(servers, list or {}, answered)
+end
+
+--- Agents of `project` from the last read, only those in `workspace` when
+--- given, or of every project when `project` is nil.
+--- @param project string?
+--- @param workspace string?
+--- @return huey.Agent[]
+H.agents_in = function(project, workspace)
+  local m = H.model
+  if not project then return m.agents end
+  if not workspace then return m.by_project[project] or {} end
+  return m.by_label[projects.label(project, workspace)] or {}
+end
+
 --- Place of the current project in `projects.list()`, or nil outside one.
 --- @return integer?
-H.current_index = function()
-  local current = projects.current()
-  return current and current.index
+H.current_index = function() return H.model.current and H.model.current.index end
+
+--- True when workspace `ws` of project `name` is the one this nvim is in.
+H.is_current = function(name, ws)
+  local current = H.model.current
+  return current ~= nil and current.label == projects.label(name, ws)
 end
+
+-- Layout ----------------------------------------------------------------------
 
 --- Focuses `win`, showing it first if `H.layout()` hid it; a hidden window
 --- can't take focus.
@@ -301,12 +424,13 @@ end
 --- 'mini.files' does. An open agent pane hides every other pane and sits at
 --- the left edge.
 H.layout = function()
-  local wins = vim.tbl_filter(H.is_open, { H.projects.win, H.workspaces.win })
-  if H.is_open(H.agents.win) then
+  local wins = H.wins()
+  local agents_win = H.win_of('agents')
+  if agents_win then
     for _, win in ipairs(wins) do
-      vim.api.nvim_win_set_config(win, { hide = true })
+      if win ~= agents_win then vim.api.nvim_win_set_config(win, { hide = true }) end
     end
-    wins = { H.agents.win }
+    wins = { agents_win }
   end
   if #wins == 0 then return end
   -- the current window, or the rightmost pane when focus is elsewhere
@@ -345,30 +469,28 @@ H.layout = function()
   end
 end
 
-H.close_agents = function()
-  local a = H.agents
-  if H.is_open(a.win) then vim.api.nvim_win_close(a.win, true) end
-  -- its buffer stays in `H.kept`
-  a.win = nil
-  H.agents = { win = nil, buf = nil, agents = {} }
+--- Closes the pane at level `kind` and every one right of it. Workspace and
+--- agent panes stay in `H.kept`, with their edits.
+--- @param kind 'projects'|'workspaces'|'agents'
+H.close_from = function(kind)
+  local closing = false
+  for _, k in ipairs(H.levels) do
+    closing = closing or k == kind
+    local pane = H.panes[k]
+    if closing and pane then
+      if H.is_open(pane.win) then vim.api.nvim_win_close(pane.win, true) end
+      pane.win = nil
+      H.panes[k] = nil
+    end
+  end
   H.layout()
 end
 
-H.close_workspaces = function()
-  H.close_agents()
-  if H.is_open(H.workspaces.win) then
-    vim.api.nvim_win_close(H.workspaces.win, true)
-  end
-  -- its buffer stays in `H.kept`
-  H.workspaces.win = nil
-  H.workspaces = { win = nil, buf = nil, project = nil, names = {} }
-  H.layout()
-end
+H.close_agents = function() H.close_from('agents') end
+H.close_workspaces = function() H.close_from('workspaces') end
 
 H.close = function()
-  H.close_workspaces()
-  if H.is_open(H.projects.win) then vim.api.nvim_win_close(H.projects.win, true) end
-  H.projects = { win = nil, buf = nil, names = {} }
+  H.close_from('projects')
   -- unsynced edits go with the explorer
   for _, kind in pairs(H.kept) do
     for _, pane in pairs(kind) do
@@ -380,7 +502,7 @@ H.close = function()
     H.timer:stop()
     H.timer:close()
   end
-  H.timer, H.all = nil, {}
+  H.timer, H.model = nil, nil
   pcall(vim.api.nvim_del_augroup_by_name, 'HueyExplorerLayout')
 end
 
@@ -397,6 +519,36 @@ H.kept_pane = function(kind, key)
   local pane = H.kept[kind][key]
   if pane and vim.api.nvim_buf_is_valid(pane.buf) then return pane end
   H.kept[kind][key] = nil
+end
+
+--- A new pane at level `kind` over a scratch buffer named `name`. The
+--- projects pane is wiped with its window; the others are kept, for their
+--- edits (see `H.kept`).
+--- @return huey.Pane
+H.new_pane = function(kind, name, fields)
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(buf, name)
+  vim.bo[buf].bufhidden = kind == 'projects' and 'wipe' or 'hide'
+  vim.bo[buf].filetype = 'hueyexplorer'
+  return vim.tbl_extend('force', { kind = kind, buf = buf, rows = {} }, fields or {})
+end
+
+--- Opens `pane` in a float on the row of window `left` (the top row without
+--- one) and makes it the pane of its level.
+H.show = function(pane, left, title)
+  local row = left and vim.api.nvim_win_get_config(left).row or 1
+  pane.win = vim.api.nvim_open_win(pane.buf, true, {
+    relative = 'editor',
+    row = row,
+    -- `H.layout()` moves it right of the panes left of it
+    col = 0,
+    width = 20,
+    height = 1,
+    title = title,
+  })
+  H.panes[pane.kind] = pane
+  H.fit(pane)
+  H.style(pane.win)
 end
 
 --- Sets window options shared by every pane.
@@ -422,13 +574,154 @@ H.close_on_leave = function(buf)
     desc = 'Close the explorer',
     callback = function()
       vim.schedule(function()
-        local cur = vim.api.nvim_get_current_win()
-        local panes = { H.projects.win, H.workspaces.win, H.agents.win }
-        if not vim.tbl_contains(panes, cur) then H.close() end
+        if not vim.tbl_contains(H.wins(), vim.api.nvim_get_current_win()) then
+          H.close()
+        end
       end)
     end,
   })
 end
+
+--- Fits `win` to its content, keeping it on screen, and lays the panes out
+--- again for its new width.
+H.resize = function(win, width, height)
+  vim.api.nvim_win_set_config(win, {
+    width = math.max(math.min(width + 1, vim.o.columns - 4), 20),
+    height = math.max(math.min(height, vim.o.lines - 6), 1),
+  })
+  -- an edit that adds a line scrolls the window before it grows to fit, which
+  -- hides the first line; show it again once every line fits
+  local lines = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+  if lines <= vim.api.nvim_win_get_height(win) then
+    vim.api.nvim_win_call(win, function() vim.fn.winrestview({ topline = 1 }) end)
+  end
+  H.layout()
+end
+
+--- Fits the window of `pane` to its lines as they are now, edits included.
+H.fit = function(pane)
+  if not H.is_open(pane.win) then return end
+  local width = pane.width or 0
+  for _, l in ipairs(vim.api.nvim_buf_get_lines(pane.buf, 0, -1, false)) do
+    width = math.max(width, vim.fn.strdisplaywidth(l))
+  end
+  H.resize(pane.win, width, vim.api.nvim_buf_line_count(pane.buf))
+end
+
+H.grow_with_edits = function(pane)
+  vim.api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI' }, {
+    buffer = pane.buf,
+    callback = function() H.fit(pane) end,
+  })
+end
+
+-- Lines -----------------------------------------------------------------------
+
+--- Lists `rows` in `pane`, one line each, dropping any unsynced edits, and
+--- marks each line with its row (see `H.id_ns`). A re-list is not an edit to
+--- undo.
+--- @param rows { text: string, item: table }[]
+H.set_rows = function(pane, rows)
+  local buf = pane.buf
+  pane.rows = rows
+  local undolevels = vim.bo[buf].undolevels
+  vim.bo[buf].undolevels = -1
+  vim.api.nvim_buf_clear_namespace(buf, H.id_ns, 0, -1)
+  vim.api.nvim_buf_set_lines(
+    buf,
+    0,
+    -1,
+    false,
+    vim.tbl_map(function(r) return r.text end, rows)
+  )
+  for i = 1, #rows do
+    vim.api.nvim_buf_set_extmark(
+      buf,
+      H.id_ns,
+      i - 1,
+      0,
+      { id = i, invalidate = true }
+    )
+  end
+  vim.bo[buf].undolevels = undolevels
+  vim.bo[buf].modified = false
+end
+
+--- Matches the lines of `pane` to the rows it listed. A line is its row's
+--- while it carries the row's mark, whatever its text now. A line with no
+--- mark that reads as a row whose own line is gone is that row put back, as
+--- `ddp` does: a deleted line takes its mark with it.
+---
+--- Returns, by line, the row each is (nil for a new one) and its trimmed text,
+--- and the rows no line is, which were deleted. A blank line is no row.
+--- @return { row: { text: string, item: table }?, text: string }[] lines
+--- @return { text: string, item: table }[] removed
+H.diff = function(pane)
+  local lines =
+    vim.tbl_map(vim.trim, vim.api.nvim_buf_get_lines(pane.buf, 0, -1, false))
+  local out, claimed = {}, {}
+  for i, text in ipairs(lines) do
+    out[i] = { text = text }
+  end
+  local marks =
+    vim.api.nvim_buf_get_extmarks(pane.buf, H.id_ns, 0, -1, { details = true })
+  for _, m in ipairs(marks) do
+    local row, line = pane.rows[m[1]], out[m[2] + 1]
+    if row and line and not m[4].invalid and line.text ~= '' then
+      if not line.row and not claimed[row] then
+        line.row, claimed[row] = row, true
+      end
+    end
+  end
+  for _, line in ipairs(out) do
+    if not line.row and line.text ~= '' then
+      for _, row in ipairs(pane.rows) do
+        if not claimed[row] and row.text == line.text then
+          line.row, claimed[row] = row, true
+          break
+        end
+      end
+    end
+  end
+  local removed = vim.tbl_filter(function(r) return not claimed[r] end, pane.rows)
+  return out, removed
+end
+
+--- The new lines of a diff, without blanks and repeats.
+--- @return string[]
+H.added = function(lines)
+  local out = {}
+  for _, line in ipairs(lines) do
+    if not line.row and line.text ~= '' and not vim.tbl_contains(out, line.text) then
+      out[#out + 1] = line.text
+    end
+  end
+  return out
+end
+
+--- The row on the cursor line of `pane`, unless the line was edited since it
+--- was listed.
+H.row_under_cursor = function(pane)
+  if not pane or not H.is_open(pane.win) then return end
+  local lines = H.diff(pane)
+  local line = lines[vim.api.nvim_win_get_cursor(pane.win)[1]]
+  if line and line.row and line.row.text == line.text then return line.row end
+end
+
+--- True when `pane` still shows the lines it listed.
+H.is_unedited = function(pane)
+  local lines = vim.api.nvim_buf_get_lines(pane.buf, 0, -1, false)
+  -- an empty pane still has its one empty line
+  if #pane.rows == 0 then return #lines == 1 and lines[1] == '' end
+  return vim.deep_equal(lines, vim.tbl_map(function(r) return r.text end, pane.rows))
+end
+
+--- True when `pane` is open and shows the lines it listed.
+H.is_untouched = function(pane)
+  return pane ~= nil and H.is_open(pane.win) and H.is_unedited(pane)
+end
+
+-- Decorations -----------------------------------------------------------------
 
 --- Shows the state of `agents` ahead of the text on line `lnum`: the icon of
 --- the most urgent one, `·` (idle) when the server runs with none, and blank
@@ -447,35 +740,6 @@ H.glyph = function(buf, lnum, running, agents)
     virt_text_pos = 'inline',
     invalidate = true,
   })
-end
-
---- The servers to look for agents in: those of |huey.projects|, which name
---- the project and workspace each agent is in, whatever `servers` of
---- |HueyAgents.config| says.
---- @return { project: string, workspace: string, addr: string, label: string }[]
-H.servers = function() return projects.servers() end
-
---- Re-reads every agent from the running servers, waiting for them. For
---- what you just did; the timer reads in the background (`H.refresh()`).
-H.fetch = function()
-  H.reads = H.reads + 1
-  H.all = agents.list(nil, H.servers())
-  H.status_count = #H.all
-end
-
---- Agents of `project` from the last read, only those in `workspace` when
---- given, or of every project when `project` is nil.
---- @param project string?
---- @param workspace string?
---- @return huey.Agent[]
-H.agents_in = function(project, workspace)
-  return vim.tbl_filter(
-    function(g)
-      return (project == nil or g.server.project == project)
-        and (workspace == nil or g.server.workspace == workspace)
-    end,
-    H.all
-  )
 end
 
 --- How many of `agents` are in each state. An agent with no status yet
@@ -574,20 +838,23 @@ H.mark_rows = function(buf, rows)
   return width
 end
 
---- Fits `win` to its content, keeping it on screen, and lays the panes out
---- again for its new width.
-H.resize = function(win, width, height)
-  vim.api.nvim_win_set_config(win, {
-    width = math.max(math.min(width + 1, vim.o.columns - 4), 20),
-    height = math.max(math.min(height, vim.o.lines - 6), 1),
-  })
-  -- an edit that adds a line scrolls the window before it grows to fit, which
-  -- hides the first line; show it again once every line fits
-  local lines = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
-  if lines <= vim.api.nvim_win_get_height(win) then
-    vim.api.nvim_win_call(win, function() vim.fn.winrestview({ topline = 1 }) end)
+--- Marks every line of a project or workspace pane from the model, as
+--- `H.decorate()` does, and fits the pane to the result. `describe` gives
+--- what a row's line shows. Returns the width of the widest line.
+--- @param pane huey.Pane
+--- @param describe fun(item: table): { running: boolean, current: boolean, agents: huey.Agent[] }
+--- @return integer
+H.mark_pane = function(pane, describe)
+  local rows = {}
+  for i, r in ipairs(pane.rows) do
+    rows[i] = vim.tbl_extend('force', describe(r.item), {
+      text = r.text,
+      path = vim.fn.fnamemodify(r.item.path or '', ':~'),
+    })
   end
-  H.layout()
+  pane.width = H.mark_rows(pane.buf, rows)
+  if H.is_open(pane.win) then H.resize(pane.win, pane.width, #pane.rows) end
+  return pane.width
 end
 
 -- Project pane ---------------------------------------------------------------
@@ -596,12 +863,12 @@ end
 --- pane closes first, so it is not still open when the UI comes back to this
 --- server. An edited line names no project, so it does nothing.
 H.connect = function()
-  local lnum = vim.api.nvim_win_get_cursor(0)[1]
   local name = H.project_under_cursor()
   if not name then return end
+  local here = H.model.current and H.model.current.name == name
   H.close()
   -- already here; `:connect` to our own server would go nowhere
-  if lnum == H.current_index() then return end
+  if here then return end
   vim.schedule(function() projects.connect(name) end)
 end
 
@@ -609,68 +876,36 @@ end
 --- listed.
 --- @return string?
 H.project_under_cursor = function()
-  local name = H.projects.names[vim.api.nvim_win_get_cursor(0)[1]]
-  if name and vim.trim(vim.api.nvim_get_current_line()) == name then return name end
+  local row = H.row_under_cursor(H.panes.projects)
+  return row and row.item.name
 end
 
 --- Lists the projects from the store, dropping any unsynced edits.
---- @param buf integer
 --- @return integer width widest line, glyph and path included
-H.render_projects = function(buf)
-  local list = projects.list()
-  local names = vim.tbl_map(function(p) return p.name end, list)
-  H.projects.buf = buf
-  H.projects.names = names
-  H.projects.paths = vim.tbl_map(function(p) return p.path end, list)
-  H.projects.running = vim.tbl_map(
-    function(name) return projects.status(name) == 'running' end,
-    names
+H.render_projects = function()
+  local pane = H.panes.projects
+  H.set_rows(
+    pane,
+    vim.tbl_map(function(p) return { text = p.name, item = p } end, projects.list())
   )
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, names)
-  vim.bo[buf].modified = false
   return H.mark_projects()
 end
 
---- Marks every line of the project pane, as `H.decorate()` does, from what
---- was last read. Fits the pane to the result.
+--- Marks every line of the project pane, as `H.decorate()` does, from the
+--- model. Fits the pane to the result.
 --- @return integer width widest line, glyph and details included
 H.mark_projects = function()
-  local p = H.projects
-  local current = H.current_index()
-  local rows = {}
-  for i, name in ipairs(p.names) do
-    rows[i] = {
-      text = name,
-      running = p.running[i],
-      current = i == current,
-      agents = H.agents_in(name),
-      path = vim.fn.fnamemodify(p.paths[i], ':~'),
-    }
-  end
-  local width = H.mark_rows(p.buf, rows)
-  p.width = width
-  if H.is_open(p.win) then H.resize(p.win, width, #p.names) end
-  return width
-end
-
---- Lines of `buf` matched against the `known` names they were listed as. A
---- line whose text is a known name keeps it; the names no line keeps were
---- deleted, and the other lines are new.
---- @param buf integer
---- @param known string[]
---- @return string[] removed, string[] added
-H.diff_names = function(buf, known)
-  local kept, added = {}, {}
-  for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
-    local name = vim.trim(line)
-    if vim.tbl_contains(known, name) then
-      kept[name] = true
-    elseif name ~= '' and not vim.tbl_contains(added, name) then
-      added[#added + 1] = name
+  local m = H.model
+  return H.mark_pane(
+    H.panes.projects,
+    function(p)
+      return {
+        running = m.running_projects[p.name] == true,
+        current = m.current ~= nil and m.current.name == p.name,
+        agents = H.agents_in(p.name),
+      }
     end
-  end
-  local removed = vim.tbl_filter(function(n) return not kept[n] end, known)
-  return removed, added
+  )
 end
 
 --- What one pane's edits would do: `changes` lists them for the prompt, one
@@ -704,12 +939,13 @@ end
 --- Plans removing every project whose line was deleted from the list,
 --- stopping its servers. Nothing on disk is touched. The current project is
 --- where this nvim runs, so it is not removed. New lines are not projects to
---- add; that takes a folder, which `:HueyProjectAdd` picks.
+--- add; that takes a folder, which `:HueyProjectAdd` picks. A project whose
+--- line was edited stays as it is: rename it in the store.
 --- @return huey.Plan
 H.plan_projects = function()
-  local p = H.projects
-  local removed, added = H.diff_names(p.buf, p.names)
-  local current = p.names[H.current_index() or 0]
+  local lines, removed_rows = H.diff(H.panes.projects)
+  local removed = vim.tbl_map(function(r) return r.item.name end, removed_rows)
+  local current = H.model.current and H.model.current.name
   if vim.tbl_contains(removed, current) then
     vim.notify(
       "explorer: can't remove the current project; kept " .. current,
@@ -717,10 +953,26 @@ H.plan_projects = function()
     )
     removed = vim.tbl_filter(function(n) return n ~= current end, removed)
   end
+  local added = H.added(lines)
   if #added > 0 then
     vim.notify(
       'explorer: adding projects is not supported, use :HueyProjectAdd; ignored '
         .. table.concat(added, ', '),
+      vim.log.levels.WARN
+    )
+  end
+  local renamed = {}
+  for _, line in ipairs(lines) do
+    if line.row and line.row.text ~= line.text then
+      renamed[#renamed + 1] = line.row.text
+    end
+  end
+  if #renamed > 0 then
+    vim.notify(
+      ('explorer: renaming projects is not supported, edit %s; kept %s'):format(
+        projects.config.store,
+        table.concat(renamed, ', ')
+      ),
       vim.log.levels.WARN
     )
   end
@@ -729,8 +981,9 @@ H.plan_projects = function()
       projects.remove(name)
     end
     -- panes right of this one may show a project that is gone
-    if vim.tbl_contains(removed, H.agents.project) then H.close_agents() end
-    if vim.tbl_contains(removed, H.workspaces.project) then H.close_workspaces() end
+    local a, ws = H.panes.agents, H.panes.workspaces
+    if a and vim.tbl_contains(removed, a.project) then H.close_agents() end
+    if ws and vim.tbl_contains(removed, ws.project) then H.close_workspaces() end
   end
   return {
     what = 'projects',
@@ -739,19 +992,16 @@ H.plan_projects = function()
   }
 end
 
---- Applies the edits of every pane, shown or kept, after one prompt, then
---- lists the shown panes afresh. Agents go first and projects last, so a
---- workspace is still there for its agents to stop, and a project for its
---- workspaces to be removed. Declining keeps every edit.
+--- Applies the edits of every pane, kept ones included, after one prompt.
+--- Then re-lists every open pane.
 H.synchronize = function()
   local plans = {}
   for _, kind in ipairs({ 'agents', 'workspaces' }) do
     for key in vim.spairs(H.kept[kind]) do
       local pane = H.kept_pane(kind, key)
       if pane then
-        local plan = kind == 'agents' and H.plan_agents(pane)
+        plans[#plans + 1] = kind == 'agents' and H.plan_agents(pane)
           or H.plan_workspaces(pane)
-        plans[#plans + 1] = plan
       end
     end
   end
@@ -761,16 +1011,16 @@ H.synchronize = function()
     plan.apply()
   end
   -- applying may close the focused pane, e.g. the agents of a removed workspace
-  local panes = { H.agents.win, H.workspaces.win, H.projects.win }
-  if not vim.tbl_contains(panes, vim.api.nvim_get_current_win()) then
-    local win = vim.iter(panes):find(H.is_open)
+  local wins = H.wins()
+  if not vim.tbl_contains(wins, vim.api.nvim_get_current_win()) then
+    local win = wins[#wins]
     if win then H.focus(win) end
   end
 
   -- kept panes off screen have nothing left to keep
   for _, kind in pairs(H.kept) do
     for key, pane in pairs(kind) do
-      if pane ~= H.workspaces and pane ~= H.agents then
+      if pane ~= H.panes.workspaces and pane ~= H.panes.agents then
         H.forget(pane)
         kind[key] = nil
       end
@@ -778,65 +1028,47 @@ H.synchronize = function()
   end
   -- the tallies count the new agents, and a server may have just started
   H.fetch()
-  H.render_projects(H.projects.buf)
-  if H.is_open(H.workspaces.win) then H.render_workspaces() end
-  if H.is_open(H.agents.win) then H.render_agents() end
+  H.render_projects()
+  if H.win_of('workspaces') then H.render_workspaces() end
+  if H.win_of('agents') then H.render_agents() end
 end
 
 -- Workspace pane -------------------------------------------------------------
 
---- True when this nvim is in workspace `ws` of project `name`.
-H.is_current = function(name, ws)
-  local current = projects.current()
-  return current ~= nil and current.name == name and current.workspace == ws
-end
-
---- Lists the workspaces of the pane's project from jj or git, dropping any
---- unsynced edits. Returns false when the project has none to list.
+--- Lists the workspaces of the workspace pane's project, dropping any
+--- unsynced edits. False when the project is in no repo.
 --- @return boolean
-H.render_workspaces = function()
-  local ws = H.workspaces
-  local list = projects.workspaces(ws.project)
+H.render_workspaces = function(pane)
+  pane = pane or H.panes.workspaces
+  local list = projects.workspaces(pane.project)
   if not list then return false end
-
-  ws.names = vim.tbl_map(function(w) return w.name end, list)
-  ws.paths = vim.tbl_map(function(w) return w.path end, list)
-  ws.running = vim.tbl_map(
-    function(w) return projects.status(ws.project, w.name) == 'running' end,
-    list
+  H.set_rows(
+    pane,
+    vim.tbl_map(function(w) return { text = w.name, item = w } end, list)
   )
-  vim.api.nvim_buf_set_lines(ws.buf, 0, -1, false, ws.names)
-  vim.bo[ws.buf].modified = false
-  H.mark_workspaces()
+  H.mark_workspaces(pane)
   return true
 end
 
---- Marks every line of the workspace pane, as `H.decorate()` does, from what
---- was last read. Fits the pane to the result.
-H.mark_workspaces = function()
-  local ws = H.workspaces
-  local rows = {}
-  for i, name in ipairs(ws.names) do
-    rows[i] = {
-      text = name,
-      running = ws.running[i],
-      current = H.is_current(ws.project, name),
-      agents = H.agents_in(ws.project, name),
-      path = vim.fn.fnamemodify(ws.paths[i], ':~'),
-    }
-  end
-  local width = H.mark_rows(ws.buf, rows)
-  ws.width = width
-  if H.is_open(ws.win) then H.resize(ws.win, width, #ws.names) end
+--- Marks every line of the workspace pane, as `H.decorate()` does, from the
+--- model. Fits the pane to the result.
+H.mark_workspaces = function(pane)
+  pane = pane or H.panes.workspaces
+  local m = H.model
+  H.mark_pane(
+    pane,
+    function(w)
+      return {
+        running = m.running[w.label] == true,
+        current = H.is_current(w.project, w.name),
+        agents = H.agents_in(w.project, w.name),
+      }
+    end
+  )
 end
 
---- Splits a new line of the workspace pane at its first `/` into a workspace
---- name and a prompt for an agent to start there, the way 'mini.files' makes
---- a folder and a file in it from `dir/file`. Every later `/` is part of the
---- prompt, so `feature//review` prompts `/review`. The prompt is nil when
---- there is no `/` or nothing follows it.
---- @param line string
---- @return string name, string? prompt
+--- Splits a workspace line `name/prompt` into the workspace name and the
+--- prompt, nil when there is none. Every later `/` is part of the prompt.
 H.split_workspace_line = function(line)
   local name, prompt = line:match('^([^/]*)/(.*)$')
   if not name then return vim.trim(line), nil end
@@ -844,26 +1076,36 @@ H.split_workspace_line = function(line)
   return vim.trim(name), prompt ~= '' and prompt or nil
 end
 
---- Plans creating a workspace for every line of workspace pane `ws` that
---- names none yet and removing every one whose line was deleted, the way
---- 'mini.files' synchronizes. A line `<workspace>/<prompt>` also starts an
---- agent with that prompt in the workspace, which may already exist.
---- `default` is the project's own folder and the current workspace is where
---- this nvim runs, so neither is removed.
+--- Plans the edits of workspace pane `ws`: deleted lines remove their
+--- workspace, new lines `name` create one, and `name/prompt` (new, or a
+--- workspace's own line with a prompt added) starts an agent in it, creating
+--- it first when needed. A workspace's line renamed to another name removes
+--- it and creates the new one. The default and current workspaces are never
+--- removed.
+--- @param ws huey.Pane
 --- @return huey.Plan
 H.plan_workspaces = function(ws)
-  local removed, added = H.diff_names(ws.buf, ws.names)
+  local lines, removed_rows = H.diff(ws)
+  local names = vim.tbl_map(function(r) return r.text end, ws.rows)
 
-  -- workspaces to create, and the agents to start, as `{ workspace, prompt }`
+  -- workspaces to remove and create, and the agents to start, as
+  -- `{ workspace, prompt }`
+  local removed = vim.tbl_map(function(r) return r.text end, removed_rows)
   local create, start = {}, {}
-  for _, line in ipairs(added) do
-    local name, prompt = H.split_workspace_line(line)
-    if
-      not vim.tbl_contains(ws.names, name) and not vim.tbl_contains(create, name)
-    then
-      create[#create + 1] = name
+  for _, line in ipairs(lines) do
+    if line.text ~= '' and (not line.row or line.row.text ~= line.text) then
+      local name, prompt = H.split_workspace_line(line.text)
+      if line.row and name ~= line.row.text then
+        -- renamed
+        removed[#removed + 1] = line.row.text
+      end
+      if
+        not vim.tbl_contains(names, name) and not vim.tbl_contains(create, name)
+      then
+        create[#create + 1] = name
+      end
+      if prompt then start[#start + 1] = { name, prompt } end
     end
-    if prompt then start[#start + 1] = { name, prompt } end
   end
 
   local kept = vim.tbl_filter(
@@ -905,8 +1147,8 @@ H.plan_workspaces = function(ws)
       if not failed[s[1]] then H.start_agent(ws.project, s[1], s[2]) end
     end
     -- an agent pane over a removed workspace lists nothing that still exists
-    local a = H.agents
-    if a.project == ws.project and vim.tbl_contains(delete, a.workspace) then
+    local a = H.panes.agents
+    if a and a.project == ws.project and vim.tbl_contains(delete, a.workspace) then
       H.close_agents()
     end
   end
@@ -917,83 +1159,53 @@ end
 --- listed.
 --- @return string?
 H.workspace_under_cursor = function()
-  local name = H.workspaces.names[vim.api.nvim_win_get_cursor(0)[1]]
-  if name and vim.trim(vim.api.nvim_get_current_line()) == name then return name end
+  local row = H.row_under_cursor(H.panes.workspaces)
+  return row and row.item.name
 end
 
---- Connects to the server of the workspace under the cursor, starting it if
---- needed. A line that is not synced yet names no workspace, so it does
---- nothing.
+--- Connects to the workspace under the cursor, starting its server if needed.
 H.connect_workspace = function()
-  local project, name = H.workspaces.project, H.workspace_under_cursor()
+  local project, name = H.panes.workspaces.project, H.workspace_under_cursor()
   if not name then return end
+  local here = H.is_current(project, name)
   H.close()
   -- already here; `:connect` to our own server would go nowhere
-  if H.is_current(project, name) then return end
+  if here then return end
   vim.schedule(function() projects.connect(project, name) end)
 end
 
---- Shows jjui or lazygit in the server of workspace `ws` of `project`, as
---- `projects.open_vcs_ui()` does. The panes close first so it opens in a
---- regular window when that server is this one.
 H.vcs_ui_in = function(project, ws)
   H.close()
   vim.schedule(function() projects.open_vcs_ui(project, ws) end)
 end
 
---- Shows jjui or lazygit in the default workspace of the project under the cursor.
 H.vcs_ui_project = function()
   local name = H.project_under_cursor()
   if name then H.vcs_ui_in(name, 'default') end
 end
 
---- Shows jjui or lazygit in the workspace under the cursor.
 H.vcs_ui_workspace = function()
   local name = H.workspace_under_cursor()
-  if name then H.vcs_ui_in(H.workspaces.project, name) end
+  if name then H.vcs_ui_in(H.panes.workspaces.project, name) end
 end
 
---- Fits the window of `pane` to its lines as they are now, never narrower
---- than it was last listed.
-H.fit = function(pane)
-  if not H.is_open(pane.win) then return end
-  local width = pane.width or 0
-  for _, l in ipairs(vim.api.nvim_buf_get_lines(pane.buf, 0, -1, false)) do
-    width = math.max(width, vim.fn.strdisplaywidth(l))
-  end
-  H.resize(pane.win, width, vim.api.nvim_buf_line_count(pane.buf))
-end
-
---- Grows the window of `pane` with its lines as they are typed, so new lines
---- are not scrolled out of view.
-H.grow_with_edits = function(pane)
-  vim.api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI' }, {
-    buffer = pane.buf,
-    callback = function() H.fit(pane) end,
-  })
-end
-
---- Makes the workspace pane of project `name` and lists its workspaces.
---- Returns nil when it is in no jj or git repo.
---- @return table?
+--- A new workspace pane for project `name`, listed and mapped, or nil after
+--- saying why when the project is in no repo.
+--- @return huey.Pane?
 H.new_workspaces = function(name)
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_name(buf, 'huey://workspaces/' .. name)
-  -- kept when the pane closes, for its edits; see `H.kept`
-  vim.bo[buf].bufhidden = 'hide'
-  vim.bo[buf].filetype = 'hueyexplorer'
-  H.workspaces = { buf = buf, project = name, names = {} }
-  if not H.render_workspaces() then
-    vim.api.nvim_buf_delete(buf, { force = true })
-    H.workspaces = { names = {} }
+  local pane =
+    H.new_pane('workspaces', 'huey://workspaces/' .. name, { project = name })
+  if not H.render_workspaces(pane) then
+    vim.api.nvim_buf_delete(pane.buf, { force = true })
     vim.notify(
       ('explorer: %s is not in a jj or git repo'):format(name),
       vim.log.levels.WARN
     )
     return
   end
-  H.kept.workspaces[name] = H.workspaces
+  H.kept.workspaces[name] = pane
 
+  local buf = pane.buf
   H.map(buf, '<CR>', H.connect_workspace, 'Connect to workspace')
   H.map(buf, '=', H.synchronize, 'Synchronize')
   H.map(buf, 'l', H.open_agents, 'Agents')
@@ -1001,63 +1213,42 @@ H.new_workspaces = function(name)
   H.map(buf, '<Tab>', H.show_project_agents, 'Agents of the project')
   H.map(buf, 'h', H.back, 'Back to projects')
   H.map(buf, 'q', H.close, 'Close')
-  H.grow_with_edits(H.workspaces)
+  H.grow_with_edits(pane)
   H.close_on_leave(buf)
-  return H.workspaces
+  return pane
 end
 
---- Opens the workspace pane right of the project pane, for the project under
---- the cursor. A pane opened before with unsynced edits comes back with them;
---- otherwise the workspaces are listed afresh.
+--- Opens the workspaces of the project under the cursor right of the project
+--- pane, with any edits made in it before.
 H.open_workspaces = function()
   local name = H.project_under_cursor()
   if not name then return end
   H.close_workspaces()
 
-  local ws = H.kept_pane('workspaces', name)
-  if ws then
-    H.workspaces = ws
-    if H.is_unedited(ws.buf, ws.names) then H.render_workspaces() end
-  elseif not H.new_workspaces(name) then
-    return
+  local pane = H.kept_pane('workspaces', name)
+  if pane then
+    if H.is_unedited(pane) then H.render_workspaces(pane) end
+  else
+    pane = H.new_workspaces(name)
+    if not pane then return end
   end
-  local buf = H.workspaces.buf
-
-  local left = vim.api.nvim_win_get_config(H.projects.win)
-  local win = vim.api.nvim_open_win(buf, true, {
-    relative = 'editor',
-    row = left.row,
-    -- `H.layout()` moves it right of the project pane
-    col = 0,
-    width = 20,
-    height = 1,
-    title = ' Workspaces ',
-  })
-  H.workspaces.win = win
-  H.fit(H.workspaces)
-  H.style(win)
+  H.show(pane, H.panes.projects.win, ' Workspaces ')
 end
 
 -- Agent pane -----------------------------------------------------------------
 
---- Starts an agent with `prompt` in workspace `ws` of `project`, starting
---- the workspace's server first if needed.
+--- Starts an agent with `prompt` in workspace `ws` of `project`, starting its
+--- server first if needed.
 H.start_agent = function(project, ws, prompt)
   local addr = projects.ensure(project, ws)
   if addr then agents.add(addr, prompt) end
 end
 
---- True when the pane lists one workspace, so new lines can start agents
---- there. A pane over several workspaces has nowhere to start one, though its
---- lines can still be deleted.
-H.can_start_agents = function() return H.agents.workspace ~= nil end
-
--- Longest an agent's line and its dimmed prompt get, so a long title or
--- prompt does not stretch the pane across the screen
+--- Longest an agent's line and its dimmed prompt get, so a long title or
+--- prompt does not stretch the pane across the screen
 local agent_max_width = 50
 local prompt_max_width = 30
 
---- `text` cut to `max` display cells, ending in an ellipsis when cut.
 H.truncate = function(text, max)
   if vim.fn.strdisplaywidth(text) <= max then return text end
   local cut = text
@@ -1067,14 +1258,9 @@ H.truncate = function(text, max)
   return cut .. '…'
 end
 
---- Columns shown ahead of an agent's line: its icon and state, how long it
---- has been in that state, how long it has been running, and the workspace it
---- runs in when `widths.workspace` is set. Padded to `widths` so the lines
---- below each other line up.
---- @param g huey.Agent
---- @param widths { state: integer, workspace: integer? }
---- @param now integer epoch seconds
---- @return [string, string][] chunks
+--- Virtual text ahead of agent `g`'s line: its icon, then, when some agent in
+--- the pane has a state, its state and how long it has been in it and
+--- running, then the workspace it is in when the pane spans workspaces.
 H.agent_columns = function(g, widths, now)
   local st = g.status
   local hl = st and status.hl[st.state] or 'Comment'
@@ -1096,23 +1282,17 @@ H.agent_columns = function(g, widths, now)
   return chunks
 end
 
---- Why `g` is blocked on one line, or '' when it is not blocked.
---- @param g huey.Agent
---- @return string
+--- What agent `g` is blocked on, on one line, or ''.
 H.blocked_msg = function(g)
   local st = g.status
   if not st or st.state ~= 'blocked' or not st.msg then return '' end
   return (st.msg:gsub('%c', ' '))
 end
 
---- Columns shown after an agent's line: why it is blocked, then the prompt it
---- started with once that differs from the line. Padded to `widths.line` and
---- `widths.msg` so they line up with the other agents' columns. Empty when
---- there is neither.
---- @param g huey.Agent
---- @param widths { line: integer, msg: integer }
---- @return [string, string][] chunks
-H.agent_details = function(g, widths)
+--- Virtual text after the line `row` of an agent: what it is blocked on, then
+--- dimmed the prompt it started with, when that is not the line itself.
+H.agent_details = function(row, widths)
+  local g = row.item
   local msg = H.blocked_msg(g)
   local prompt = g.prompt
     and g.prompt ~= g.text
@@ -1124,30 +1304,29 @@ H.agent_details = function(g, widths)
   end
   if prompt then chunks[#chunks + 1] = { '  ' .. prompt, 'Comment' } end
   if #chunks > 0 then
-    local pad = widths.line - vim.fn.strdisplaywidth(g.line)
+    local pad = widths.line - vim.fn.strdisplaywidth(row.text)
     chunks[1][1] = (' '):rep(pad) .. chunks[1][1]
   end
   return chunks
 end
 
---- Lists the pane's agents from the last read, dropping any unsynced edits. A
---- line shows what the agent says it is working on, or its prompt until it
---- says. Ahead of it come the columns of `H.agent_columns()`, and after it why
---- the agent is blocked and the prompt it started with, dimmed, once that
---- differs from the line. Long lines and prompts are cut short; `line` is what
---- each agent's line shows.
-H.render_agents = function()
-  local a = H.agents
-  a.agents = H.agents_in(a.project, a.workspace)
-  local single = H.can_start_agents()
+--- Lists the agents of the agent pane from the model, dropping any unsynced
+--- edits, with their columns lined up.
+H.render_agents = function(pane)
+  pane = pane or H.panes.agents
+  local single = pane.workspace ~= nil
   local now = os.time()
+  local rows = vim.tbl_map(
+    function(g) return { text = H.truncate(g.text, agent_max_width), item = g } end,
+    H.agents_in(pane.project, pane.workspace)
+  )
   -- `line` and `msg` are the widest agent line and blocked reason, so what
   -- follows them lines up
   local widths =
     { state = 0, workspace = not single and 0 or nil, line = 0, msg = 0 }
-  for _, g in ipairs(a.agents) do
-    g.line = H.truncate(g.text, agent_max_width)
-    widths.line = math.max(widths.line, vim.fn.strdisplaywidth(g.line))
+  for _, r in ipairs(rows) do
+    local g = r.item
+    widths.line = math.max(widths.line, vim.fn.strdisplaywidth(r.text))
     widths.msg = math.max(widths.msg, vim.fn.strdisplaywidth(H.blocked_msg(g)))
     if g.status then
       widths.state = math.max(widths.state, #status.state(g.status))
@@ -1158,31 +1337,20 @@ H.render_agents = function()
     end
   end
 
-  vim.api.nvim_buf_clear_namespace(a.buf, H.ns, 0, -1)
-  -- a re-list is not an edit to undo
-  local undolevels = vim.bo[a.buf].undolevels
-  vim.bo[a.buf].undolevels = -1
-  vim.api.nvim_buf_set_lines(
-    a.buf,
-    0,
-    -1,
-    false,
-    vim.tbl_map(function(g) return g.line end, a.agents)
-  )
-  vim.bo[a.buf].undolevels = undolevels
-  vim.bo[a.buf].modified = false
+  vim.api.nvim_buf_clear_namespace(pane.buf, H.ns, 0, -1)
+  H.set_rows(pane, rows)
 
   local width = 0
-  for i, g in ipairs(a.agents) do
-    local columns = H.agent_columns(g, widths, now)
-    vim.api.nvim_buf_set_extmark(a.buf, H.ns, i - 1, 0, {
+  for i, r in ipairs(rows) do
+    local columns = H.agent_columns(r.item, widths, now)
+    vim.api.nvim_buf_set_extmark(pane.buf, H.ns, i - 1, 0, {
       virt_text = columns,
       virt_text_pos = 'inline',
       invalidate = true,
     })
-    local chunks = H.agent_details(g, widths)
+    local chunks = H.agent_details(r, widths)
     if #chunks > 0 then
-      vim.api.nvim_buf_set_extmark(a.buf, H.ns, i - 1, 0, {
+      vim.api.nvim_buf_set_extmark(pane.buf, H.ns, i - 1, 0, {
         virt_text = chunks,
         virt_text_pos = 'eol',
         invalidate = true,
@@ -1190,61 +1358,38 @@ H.render_agents = function()
     end
     local all = vim.list_extend(vim.list_extend({}, columns), chunks)
     local line = table.concat(vim.tbl_map(function(c) return c[1] end, all))
-    width = math.max(width, vim.fn.strdisplaywidth(g.line .. line))
+    width = math.max(width, vim.fn.strdisplaywidth(r.text .. line))
   end
-  if #a.agents == 0 and not single then
-    vim.api.nvim_buf_set_extmark(a.buf, H.ns, 0, 0, {
+  if #rows == 0 and not single then
+    vim.api.nvim_buf_set_extmark(pane.buf, H.ns, 0, 0, {
       virt_text = { { 'no agents running', 'Comment' } },
       virt_text_pos = 'eol',
     })
   end
   -- room to type a prompt in an empty pane
-  a.width = math.max(width, 30)
-  if H.is_open(a.win) then H.resize(a.win, a.width, math.max(#a.agents, 1)) end
+  pane.width = math.max(width, 30)
+  if H.is_open(pane.win) then H.resize(pane.win, pane.width, math.max(#rows, 1)) end
 end
 
---- The agent on the cursor line, unless the line was edited since it was
---- listed.
+--- The agent on the cursor line of the agent pane, unless the line was
+--- edited since it was listed.
 --- @return huey.Agent?
 H.agent_under_cursor = function()
-  local a = H.agents
-  if not H.is_open(a.win) then return end
-  local lnum = vim.api.nvim_win_get_cursor(a.win)[1]
-  local agent = a.agents[lnum]
-  local line = vim.api.nvim_buf_get_lines(a.buf, lnum - 1, lnum, false)[1]
-  if agent and line == agent.line then return agent end
+  local row = H.row_under_cursor(H.panes.agents)
+  return row and row.item
 end
 
---- Plans starting an agent for every line of agent pane `a` that matches none
---- listed, with the line as its prompt, and stopping every agent whose line
---- was deleted. Starting one starts the pane's server if it was not running.
---- Agents can share a line's text, so lines are matched by count: with two
---- lines alike and one deleted, the later agent is the one stopped.
+--- Plans the edits of agent pane `a`: deleted lines stop their agent, and new
+--- lines start one with the line as its prompt, in a pane of one workspace.
+--- An agent's line that was edited keeps its agent: agents can't be renamed.
+--- @param a huey.Pane
 --- @return huey.Plan
 H.plan_agents = function(a)
   -- a pane over several workspaces has nowhere to start one
   local single = a.workspace ~= nil
-  -- how many listed agents each line can still match
-  local left, create = {}, {}
-  for _, g in ipairs(a.agents) do
-    left[g.line] = (left[g.line] or 0) + 1
-  end
-  for _, line in ipairs(vim.api.nvim_buf_get_lines(a.buf, 0, -1, false)) do
-    local prompt = vim.trim(line)
-    if (left[prompt] or 0) > 0 then
-      left[prompt] = left[prompt] - 1
-    elseif prompt ~= '' and not vim.tbl_contains(create, prompt) then
-      create[#create + 1] = prompt
-    end
-  end
-  local removed = {}
-  for i = #a.agents, 1, -1 do
-    local g = a.agents[i]
-    if (left[g.line] or 0) > 0 then
-      left[g.line] = left[g.line] - 1
-      table.insert(removed, 1, g)
-    end
-  end
+  local lines, removed_rows = H.diff(a)
+  local removed = vim.tbl_map(function(r) return r.item end, removed_rows)
+  local create = H.added(lines)
 
   if #create > 0 and not single then
     vim.notify(
@@ -1274,8 +1419,7 @@ H.plan_agents = function(a)
   return { what = 'agents of ' .. a.label, changes = changes, apply = apply }
 end
 
---- Shows the terminal of the agent under the cursor, connecting to its server
---- when it is another one. A line that is not synced yet does nothing.
+--- Moves the UI to the agent under the cursor, showing its terminal.
 H.open_agent = function()
   local agent = H.agent_under_cursor()
   if not agent then return end
@@ -1283,30 +1427,20 @@ H.open_agent = function()
   vim.schedule(function() agents.open(agent) end)
 end
 
---- Lines of agent pane `a` as last listed.
---- @return string[]
-H.agent_lines = function(a)
-  return vim.tbl_map(function(g) return g.line end, a.agents)
-end
-
---- Makes the agent pane `label` over `project` and `workspace` and lists its
---- agents.
+--- A new agent pane listing the agents of `workspace` of `project` (every
+--- workspace of `project` without `workspace`, every project without
+--- either), named after `label`, listed and mapped.
+--- @return huey.Pane
 H.new_agents_pane = function(project, workspace, label)
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_name(buf, 'huey://agents/' .. label)
-  -- kept when the pane closes, for its edits; see `H.kept`
-  vim.bo[buf].bufhidden = 'hide'
-  vim.bo[buf].filetype = 'hueyexplorer'
-  H.agents = {
-    buf = buf,
-    project = project,
-    workspace = workspace,
-    label = label,
-    agents = {},
-  }
-  H.kept.agents[label] = H.agents
-  H.render_agents()
+  local pane = H.new_pane(
+    'agents',
+    'huey://agents/' .. label,
+    { project = project, workspace = workspace, label = label }
+  )
+  H.kept.agents[label] = pane
+  H.render_agents(pane)
 
+  local buf = pane.buf
   H.map(buf, '<CR>', H.open_agent, 'Open agent')
   H.map(buf, '=', H.synchronize, 'Synchronize')
   H.map(buf, 'h', H.back_from_agents, 'Back')
@@ -1320,17 +1454,14 @@ H.new_agents_pane = function(project, workspace, label)
     -- agent panes are the last level; <Tab> would otherwise jump in the jumplist
     H.map(buf, '<Tab>', '<Nop>', 'Nothing')
   end
-  H.grow_with_edits(H.agents)
+  H.grow_with_edits(pane)
   H.close_on_leave(buf)
+  return pane
 end
 
---- Opens an agent pane from the current pane and focuses it. `project` and
---- `workspace` narrow it as described at `H.agents`. Its title names the
---- workspace or project it lists, e.g. `Agents - cloud/default`. A pane
---- opened before with unsynced edits comes back with them; otherwise the
---- agents are listed afresh.
---- @param project string?
---- @param workspace string?
+--- Opens the agent pane for `workspace` of `project` (see
+--- `H.new_agents_pane()`) from the current window, with any edits made in it
+--- before.
 H.open_agents_pane = function(project, workspace)
   local parent = vim.api.nvim_get_current_win()
   local label
@@ -1340,102 +1471,66 @@ H.open_agents_pane = function(project, workspace)
     label = (project and project .. '/' or '') .. '*'
   end
 
-  local a = H.kept_pane('agents', label)
-  if a then
-    H.agents = a
-    if H.is_unedited(a.buf, H.agent_lines(a)) then H.render_agents() end
+  local pane = H.kept_pane('agents', label)
+  if pane then
+    if H.is_unedited(pane) then H.render_agents(pane) end
   else
-    H.new_agents_pane(project, workspace, label)
+    pane = H.new_agents_pane(project, workspace, label)
   end
-  H.agents.parent = parent
-  local buf = H.agents.buf
-
-  local left = vim.api.nvim_win_get_config(parent)
-  local win = vim.api.nvim_open_win(buf, true, {
-    relative = 'editor',
-    row = left.row,
-    col = 0,
-    width = 20,
-    height = 1,
-    -- names `default` too, unlike `label`
-    title = project and (' Agents - %s/%s '):format(project, workspace or '*')
-      or ' Agents ',
-  })
-  H.agents.win = win
-  H.fit(H.agents)
-  H.style(win)
+  pane.parent = parent
+  -- names `default` too, unlike `label`
+  local title = project and (' Agents - %s/%s '):format(project, workspace or '*')
+    or ' Agents '
+  H.show(pane, parent, title)
 end
 
---- Opens the agent pane right of the workspace pane, for the workspace under
---- the cursor. Unsynced lines name no workspace yet, so they do nothing.
 H.open_agents = function()
   local name = H.workspace_under_cursor()
   if not name then return end
   H.close_agents()
-  H.open_agents_pane(H.workspaces.project, name)
+  H.open_agents_pane(H.panes.workspaces.project, name)
 end
 
---- Swaps the project pane for the agents of every project, closing the
---- workspace pane.
 H.show_all_agents = function()
   H.close_workspaces()
   H.open_agents_pane()
 end
 
---- Swaps the workspace pane for the agents of every workspace of its project,
---- closing the agents of a single workspace if open.
 H.show_project_agents = function()
   H.close_agents()
-  H.open_agents_pane(H.workspaces.project)
+  H.open_agents_pane(H.panes.workspaces.project)
 end
 
---- Returns to the pane the agent pane opened from, closing it.
 H.back_from_agents = function()
-  local parent = H.agents.parent
+  local parent = H.panes.agents.parent
   if H.is_open(parent) then H.focus(parent) end
   H.close_agents()
 end
 
---- Returns to the project pane, closing the workspace pane.
 H.back = function()
-  if H.is_open(H.projects.win) then H.focus(H.projects.win) end
+  local win = H.win_of('projects')
+  if win then H.focus(win) end
   H.close_workspaces()
 end
 
---- True when `buf` still shows exactly the `listed` lines, so a redraw drops
---- no edits. 'modified' is never set in a scratch buffer.
---- @param listed string[]
-H.is_unedited = function(buf, listed)
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-  -- an empty pane still has its one empty line
-  if #listed == 0 then return #lines == 1 and lines[1] == '' end
-  return vim.deep_equal(lines, listed)
-end
+-- Refresh --------------------------------------------------------------------
 
---- True when `pane` is open and has no unsynced edits.
---- @param listed string[]
-H.is_untouched = function(pane, listed)
-  return H.is_open(pane.win) and H.is_unedited(pane.buf, listed)
-end
-
---- Re-reads the agents in the background and redraws every pane with them
---- when they arrive, so tallies, states and times stay current. Never waits
---- on the servers, so a slow or hung one can't freeze the editor, and starts
---- no read while one is still out.
+--- Re-reads the agents in the background and redraws once every server has
+--- answered or given up. Closes the explorer when its project pane is gone.
 H.refresh = function()
-  if not H.is_open(H.projects.win) then return H.close() end
+  if not H.win_of('projects') then return H.close() end
   if H.reading then return end
   H.reading = true
   H.reads = H.reads + 1
   local read = H.reads
-  agents.list(function(list)
+  local servers = H.servers()
+  agents.list(function(list, answered)
     H.reading = false
     -- closed meanwhile, or overtaken by a newer read
-    if read ~= H.reads or not H.is_open(H.projects.win) then return end
-    H.all = list
-    H.status_count = #list
+    if read ~= H.reads or not H.win_of('projects') then return end
+    H.set_model(servers, list, answered)
     H.redraw()
-  end, H.servers())
+  end, servers)
 end
 
 --- Redraws every pane from the agents last read. Waits while a pane is being
@@ -1443,15 +1538,15 @@ end
 --- keeps the cursor on the agent it was on.
 H.redraw = function()
   if vim.api.nvim_get_mode().mode:sub(1, 1) ~= 'n' then return end
-  if H.is_untouched(H.projects, H.projects.names) then H.mark_projects() end
-  if H.is_untouched(H.workspaces, H.workspaces.names) then H.mark_workspaces() end
+  if H.is_untouched(H.panes.projects) then H.mark_projects() end
+  if H.is_untouched(H.panes.workspaces) then H.mark_workspaces() end
 
-  local a = H.agents
-  if not H.is_untouched(a, H.agent_lines(a)) then return end
+  local a = H.panes.agents
+  if not H.is_untouched(a) then return end
   local was = H.agent_under_cursor()
   H.render_agents()
-  for i, g in ipairs(was and a.agents or {}) do
-    if g.server.addr == was.server.addr and g.bufnr == was.bufnr then
+  for i, r in ipairs(was and a.rows or {}) do
+    if r.item.server.addr == was.server.addr and r.item.bufnr == was.bufnr then
       vim.api.nvim_win_set_cursor(a.win, { i, 0 })
     end
   end
@@ -1460,33 +1555,24 @@ end
 --- Opens the project pane in the top left corner, with the cursor on the
 --- current project. Focuses it when it is already open.
 HueyExplorer.open = function()
-  if H.is_open(H.projects.win) then
+  local open = H.win_of('projects')
+  if open then
     -- an open agent pane would keep it hidden
     H.close_agents()
     -- it may have been hidden to make room for panes right of it
-    H.focus(H.projects.win)
+    H.focus(open)
     return H.layout()
   end
 
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_name(buf, 'huey://projects')
-  vim.bo[buf].bufhidden = 'wipe'
-  vim.bo[buf].filetype = 'hueyexplorer'
+  local pane = H.new_pane('projects', 'huey://projects')
+  local buf = pane.buf
+  H.panes.projects = pane
   H.fetch()
-  local width = H.render_projects(buf)
-  local count = #H.projects.names
+  H.render_projects()
+  local count = #pane.rows
 
-  local win = vim.api.nvim_open_win(buf, true, {
-    relative = 'editor',
-    row = 1,
-    col = 0,
-    width = 20,
-    height = 1,
-    title = ' Projects ',
-  })
-  H.projects.win = win
-  H.resize(win, width, count)
-  H.style(win)
+  H.show(pane, nil, ' Projects ')
+  local win = pane.win
   vim.api.nvim_win_set_cursor(
     win,
     { math.min(H.current_index() or 1, math.max(count, 1)), 0 }
@@ -1499,7 +1585,7 @@ HueyExplorer.open = function()
   H.map(buf, '<Tab>', H.show_all_agents, 'Agents of every project')
   H.map(buf, 'q', H.close, 'Close')
   H.map(buf, '<Esc>', H.close, 'Close')
-  H.grow_with_edits(H.projects)
+  H.grow_with_edits(pane)
   H.close_on_leave(buf)
   vim.api.nvim_create_autocmd('VimResized', {
     group = vim.api.nvim_create_augroup('HueyExplorerLayout', { clear = true }),
@@ -1523,7 +1609,7 @@ end
 --- cursor on the current workspace. Outside a project it only says so.
 --- Reopens it when it is already open.
 HueyExplorer.open_workspaces = function()
-  if not H.current_index() then
+  if not projects.current() then
     return vim.notify(
       'explorer: not in a project: start nvim in a project folder, or add this one with :HueyProjectAdd',
       vim.log.levels.WARN
@@ -1532,11 +1618,12 @@ HueyExplorer.open_workspaces = function()
   H.close()
   HueyExplorer.open()
   H.open_workspaces()
-  local ws = H.workspaces
-  if not H.is_open(ws.win) then return end
-  local current = projects.current().workspace
-  for i, name in ipairs(ws.names) do
-    if name == current then vim.api.nvim_win_set_cursor(ws.win, { i, 0 }) end
+  local ws = H.panes.workspaces
+  if not ws or not H.is_open(ws.win) then return end
+  for i, r in ipairs(ws.rows) do
+    if H.is_current(r.item.project, r.item.name) then
+      vim.api.nvim_win_set_cursor(ws.win, { i, 0 })
+    end
   end
 end
 

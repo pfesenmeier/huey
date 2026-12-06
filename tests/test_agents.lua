@@ -232,6 +232,16 @@ T['M.list()']['falls back to the buffer name without a summary'] = function()
   eq(listed(), { { 'beta', untitled.name }, { 'beta', fresh.name } })
 end
 
+T['M.list()']['says which servers answered'] = function()
+  local root = setup_live()
+  start_server(root, 'beta')
+  local answered = child.lua_get([[select(2, _G.ha.list(nil, {
+    { addr = _G.addr('beta'), label = 'beta' },
+    { addr = _G.addr('gamma'), label = 'gamma' },
+  }))]])
+  eq(answered, { [child.lua_get("_G.addr('beta')")] = true })
+end
+
 T['M.list()']['skips a server without HueyTerm'] = function()
   local root = setup_live()
   start_server(root, 'beta') -- `--clean`, so no HueyTerm
