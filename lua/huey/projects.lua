@@ -441,29 +441,21 @@ end
 
 --- Version control system of project `name`: 'jj' when it is in a jj repo,
 --- else 'git' when it is in a git repo, else nil. A colocated jj repo, which
---- is a git repo too, is 'jj'.
+--- is a git repo too, is 'jj'. A repo whose program is not installed counts
+--- as none. Read from the filesystem, so it runs no program.
 ---@param name string
 ---@return 'jj'|'git'|nil
 HueyProjects.vcs = function(name)
   local project = H.find(name)
   if not project then return end
-  for _, kind in ipairs({ 'jj', 'git' }) do
-    if H.vcs[kind].is_repo(project.path) then return kind end
-  end
+  return H.vcs_at(project.path)
 end
 
 --- Workspaces of project `name`, the `default` one first: jj workspaces or
 --- git worktrees. Nil when the project is unknown or in no repo.
 ---@param name string
 ---@return { name: string, path: string }[]?
-HueyProjects.workspaces = function(name)
-  local kind = HueyProjects.vcs(name)
-  -- quietly nil for a plain folder
-  if not kind then return end
-  local list, err = H.vcs[kind].list(H.find(name).path)
-  if not list then return H.notify(err, 'ERROR') end
-  return list
-end
+HueyProjects.workspaces = function(name) return H.workspaces_of({ name })[name] end
 
 --- Creates workspace `ws` for project `name` at
 --- `<workspace_dir>/<name>/<ws>`. With jj, its working copy sits on the same
@@ -601,12 +593,9 @@ end
 --- Picks a workspace of any project and moves the UI to it.
 HueyProjects.pick = function()
   local items = {}
+  local all = H.all_workspaces()
   for _, p in ipairs(HueyProjects.list()) do
-    for _, w in
-      ipairs(
-        HueyProjects.workspaces(p.name) or { { name = 'default', path = p.path } }
-      )
-    do
+    for _, w in ipairs(all[p.name] or { { name = 'default', path = p.path } }) do
       local running = HueyProjects.status(p.name, w.name) == 'running'
       local text = ('%s  %-24s  %s'):format(
         running and '●' or '○',
@@ -817,8 +806,9 @@ H.create_commands = function()
     bang = true,
     complete = function()
       local out = {}
+      local all = H.all_workspaces()
       for _, p in ipairs(HueyProjects.list()) do
-        for _, w in ipairs(HueyProjects.workspaces(p.name) or {}) do
+        for _, w in ipairs(all[p.name] or {}) do
           if w.name ~= 'default' then
             out[#out + 1] = HueyProjects.label(p.name, w.name)
           end
@@ -913,8 +903,9 @@ end
 -- Labels of every workspace of every project, for command completion
 H.complete_labels = function()
   local out = {}
+  local all = H.all_workspaces()
   for _, p in ipairs(HueyProjects.list()) do
-    for _, w in ipairs(HueyProjects.workspaces(p.name) or { { name = 'default' } }) do
+    for _, w in ipairs(all[p.name] or { { name = 'default' } }) do
       out[#out + 1] = HueyProjects.label(p.name, w.name)
     end
   end
@@ -1025,22 +1016,25 @@ end
 
 -- Workspaces -----------------------------------------------------------------
 
--- Runs `cmd` in `cwd`. Returns stdout, or nil and the error when it fails or
--- its program is not installed.
-H.exec = function(cwd, cmd)
-  local ok, out = pcall(
-    function() return vim.system(cmd, { cwd = cwd, text = true }):wait() end
-  )
-  if not ok then return nil, out end
-  if out.code ~= 0 then return nil, vim.trim(out.stderr) end
-  return out.stdout
+-- Starts `cmd` in `cwd` without waiting. Returns a function that waits for
+-- it and returns stdout, or nil and the error when it fails or its program is
+-- not installed.
+H.start = function(cwd, cmd)
+  local ok, proc = pcall(vim.system, cmd, { cwd = cwd, text = true })
+  return function()
+    if not ok then return nil, proc end
+    local out = proc:wait()
+    if out.code ~= 0 then return nil, vim.trim(out.stderr) end
+    return out.stdout
+  end
 end
 
-H.jj = function(root, args)
-  return H.exec(root, vim.list_extend({ 'jj', '--no-pager' }, args))
-end
+-- Runs `cmd` in `cwd`, as `H.start()` does, and waits for it
+H.exec = function(cwd, cmd) return H.start(cwd, cmd)() end
 
-H.git = function(root, args) return H.exec(root, vim.list_extend({ 'git' }, args)) end
+H.jj = function(root, args) return H.exec(root, H.vcs_cmd('jj', args)) end
+
+H.git = function(root, args) return H.exec(root, H.vcs_cmd('git', args)) end
 
 -- Runs `prog args` in `root`; on failure returns nil and a message naming the
 -- command, e.g. 'jj workspace add: ...'
@@ -1050,26 +1044,75 @@ H.run_vcs = function(prog, root, args)
   return nil, ('%s %s %s: %s'):format(prog, args[1], args[2] or '', err)
 end
 
--- What each version control system does for workspaces. Every function runs
--- in the project's folder `root`; on failure it returns nil and why. `remove`
--- gets the workspace's folder, or nil when it is gone.
+-- The command line of `prog args`, as `H.jj()` and `H.git()` run it
+H.vcs_cmd = function(prog, args)
+  local base = prog == 'jj' and { 'jj', '--no-pager' } or { prog }
+  return vim.list_extend(base, args)
+end
+
+-- Version control system of the folder at `path`: the nearest of it and its
+-- parents holding `.jj` (jj) or else `.git` (git), as `jj root` and `git
+-- rev-parse` find them, when that program is installed
+H.vcs_at = function(path)
+  if vim.fn.isdirectory(path) == 0 then return end
+  for _, kind in ipairs({ 'jj', 'git' }) do
+    if vim.fs.root(path, '.' .. kind) and vim.fn.executable(kind) == 1 then
+      return kind
+    end
+  end
+end
+
+-- Workspaces of each project in `names` that is in a repo, by name. Asks
+-- every repo at once, so listing many costs about as much as listing one.
+-- Says why for each that fails.
+H.workspaces_of = function(names)
+  local pending = {}
+  for _, name in ipairs(names) do
+    local kind = HueyProjects.vcs(name)
+    if kind then
+      local args = H.vcs[kind].list_args
+      local wait = H.start(H.find(name).path, H.vcs_cmd(kind, args))
+      pending[name] = { kind = kind, args = args, wait = wait }
+    end
+  end
+  local out = {}
+  for name, p in pairs(pending) do
+    local stdout, err = p.wait()
+    if stdout then
+      out[name] = H.vcs[p.kind].parse(stdout)
+    else
+      H.notify(('%s %s %s: %s'):format(p.kind, p.args[1], p.args[2], err), 'ERROR')
+    end
+  end
+  return out
+end
+
+-- Workspaces of every project, as `H.workspaces_of()` gives them
+H.all_workspaces = function()
+  local names = vim.tbl_map(function(p) return p.name end, HueyProjects.list())
+  return H.workspaces_of(names)
+end
+
+-- What each version control system does for workspaces. `list_args` lists
+-- them, as `parse` reads its output. Every function runs in the project's
+-- folder `root`; on failure it returns nil and why. `remove` gets the
+-- workspace's folder, or nil when it is gone.
 H.vcs = {}
 
 H.vcs.jj = {
   ui = 'jjui',
 
-  is_repo = function(root) return H.jj(root, { 'root' }) ~= nil end,
+  -- --ignore-working-copy: listing should not snapshot the working copy.
+  -- stringify: a bare name is quoted when it holds spaces or symbols.
+  list_args = {
+    'workspace',
+    'list',
+    '--ignore-working-copy',
+    '-T',
+    [[stringify(name) ++ "\t" ++ self.root() ++ "\n"]],
+  },
 
-  list = function(root)
-    -- --ignore-working-copy: listing should not snapshot the working copy.
-    -- stringify: a bare name is quoted when it holds spaces or symbols.
-    local template = [[stringify(name) ++ "\t" ++ self.root() ++ "\n"]]
-    local out, err = H.run_vcs(
-      'jj',
-      root,
-      { 'workspace', 'list', '--ignore-working-copy', '-T', template }
-    )
-    if not out then return nil, err end
+  parse = function(out)
     local list = {}
     for line in vim.gsplit(out, '\n', { trimempty = true }) do
       local ws, path = line:match('^(.-)\t(.*)$')
@@ -1112,13 +1155,9 @@ H.vcs.jj = {
 H.vcs.git = {
   ui = 'lazygit',
 
-  is_repo = function(root)
-    return H.git(root, { 'rev-parse', '--show-toplevel' }) ~= nil
-  end,
+  list_args = { 'worktree', 'list', '--porcelain' },
 
-  list = function(root)
-    local out, err = H.run_vcs('git', root, { 'worktree', 'list', '--porcelain' })
-    if not out then return nil, err end
+  parse = function(out)
     local list = {}
     -- one block per worktree, separated by blank lines
     for block in vim.gsplit(out, '\n\n', { plain = true, trimempty = true }) do

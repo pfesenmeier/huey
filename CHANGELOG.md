@@ -15,6 +15,10 @@
   edits made since jj last ran there were deleted with the folder.
 - Removing a jj workspace whose folder is gone works with newer jj, which
   lists no folder for it.
+- `vcs()` reads the filesystem instead of running `jj root` and `git
+  rev-parse`, and listing the workspaces of every project (completion, the
+  workspace picker) asks every repo at once. Completing a workspace over 7
+  projects went from about 155 ms to 30 ms.
 
 ### huey.explorer
 

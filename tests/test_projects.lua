@@ -814,6 +814,49 @@ T['git']['vcs() is git for a git repo, nil for a plain folder'] = function()
   eq(child.lua_get([[_G.projects.vcs('beta')]]), vim.NIL)
 end
 
+T['git']['vcs() runs no program, and needs the program installed'] = function()
+  setup_git()
+  child.lua([[
+    _G.ran = 0
+    local system = vim.system
+    vim.system = function(...)
+      _G.ran = _G.ran + 1
+      return system(...)
+    end
+  ]])
+  eq(child.lua_get([[_G.projects.vcs('alpha')]]), 'git')
+  eq(child.lua_get('_G.ran'), 0)
+  child.lua('vim.env.PATH = ""')
+  eq(child.lua_get([[_G.projects.vcs('alpha')]]), vim.NIL)
+end
+
+T['git']['listing every project asks every repo before waiting on any'] = function()
+  local root = setup_git()
+  local other = helpers.new_git_repo({ ['b.txt'] = { 'b' } })
+  table.insert(temp_roots, other)
+  local spec = vim.json.decode(vim.fn.readfile(root .. '/projects.json')[1])
+  spec[2].path = other
+  vim.fn.writefile({ vim.json.encode(spec) }, root .. '/projects.json')
+  child.lua([[
+    _G.events = {}
+    local system = vim.system
+    vim.system = function(...)
+      table.insert(_G.events, 'start')
+      local proc = system(...)
+      local wait = proc.wait
+      proc.wait = function(self, ...)
+        table.insert(_G.events, 'wait')
+        return wait(self, ...)
+      end
+      return proc
+    end
+  ]])
+  local all = child.lua_get('_G.projects.H.all_workspaces()')
+  eq(#all.alpha, 3)
+  eq(#all.beta, 1)
+  eq(child.lua_get('_G.events'), { 'start', 'start', 'wait', 'wait' })
+end
+
 T['git']['workspaces() lists the worktrees, default first'] = function()
   local root, repo = setup_git()
   -- git reports resolved paths, and the temp dir may sit under a symlink

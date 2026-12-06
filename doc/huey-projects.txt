@@ -280,7 +280,8 @@ Usage ~
                            `HueyProjects.vcs`({name})
 Version control system of project `name`: 'jj' when it is in a jj repo,
 else 'git' when it is in a git repo, else nil. A colocated jj repo, which
-is a git repo too, is 'jj'.
+is a git repo too, is 'jj'. A repo whose program is not installed counts
+as none. Read from the filesystem, so it runs no program.
 Parameters ~
 {name} `(string)`
 Return ~
