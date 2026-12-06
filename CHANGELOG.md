@@ -15,6 +15,13 @@
   edits made since jj last ran there were deleted with the folder.
 - Removing a jj workspace whose folder is gone works with newer jj, which
   lists no folder for it.
+- `server_dir` must be a folder only you can use, since anyone who can
+  reach a socket in it can run code in that server. It is created with
+  mode 700, and a looser mode is tightened. A `server_dir` that belongs to
+  another user or is a link is not used: no server there is started,
+  listed or sent Lua, and huey says why. This matters for the
+  `$TMPDIR/nvim-projects-<user>` fallback without `$XDG_RUNTIME_DIR`, which
+  another user on the machine could create first.
 - `vcs()` reads the filesystem instead of running `jj root` and `git
   rev-parse`, and listing the workspaces of every project (completion, the
   workspace picker) asks every repo at once. Completing a workspace over 7

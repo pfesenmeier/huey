@@ -80,8 +80,7 @@ end
 ---
 --- Default values:
 ---@eval return MiniDoc.afterlines_to_code(MiniDoc.current.eval_section)
----
---- # Options ~
+---@text # Options ~
 ---
 --- `agent_cmd` - the agent |HueyAgents.add()| starts in a new terminal. A
 --- command list, to which the prompt is appended as the last argument, or a

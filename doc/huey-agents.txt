@@ -77,9 +77,46 @@ Usage ~
 Module config
 
 Default values:
-MINIDOC ERROR. Parsing Lua code gave the following error:
-[string "return MiniDoc.afterlines_to_code(MiniDoc.cur..."]:3: '<eof>' expected near '#'
+>lua
+  HueyAgents.config = {
+    -- The agent: a command the prompt is appended to, or a function from the
+    -- prompt to a command
+    agent_cmd = { 'claude' },
+    -- Function returning the servers to list agents in; nil for those of
+    -- huey.projects when it is set up, else this nvim
+    servers = nil,
+  }
+<
+# Options ~
 
+`agent_cmd` - the agent |HueyAgents.add()| starts in a new terminal. A
+command list, to which the prompt is appended as the last argument, or a
+function that takes the prompt and returns the command list, for an agent
+that takes it after a flag. Examples: >lua
+  -- Codex: the prompt is its last argument
+  require('huey.agents').setup({ agent_cmd = { 'codex' } })
+
+  -- OpenCode: the prompt goes after a flag
+  require('huey.agents').setup({
+    agent_cmd = function(prompt) return { 'opencode', '--prompt', prompt } end,
+  })
+<
+It is read in the nvim that starts the agent, so the UI's config is the one
+that counts.
+
+`servers` - the servers |HueyAgents.list()| looks in: a function that
+returns a list of `{ addr = string, label = string? }`. Any other fields
+stay on the table, which each agent carries as its `server`. Nil, the
+default, means |HueyProjects.servers()| when |huey.projects| is set up,
+else only this nvim, labelled with its working directory. Example, every
+nvim listening in one folder: >lua
+  require('huey.agents').setup({
+    servers = function()
+      return vim.tbl_map(function(addr) return { addr = addr } end,
+        vim.fn.glob('/tmp/nvim-agents/*.sock', true, true))
+    end,
+  })
+<
 ------------------------------------------------------------------------------
 Class ~
 {huey.Server}

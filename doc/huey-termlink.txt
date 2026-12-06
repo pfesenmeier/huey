@@ -77,8 +77,48 @@ Fields ~
 Module config
 
 Default values:
-MINIDOC ERROR. Parsing Lua code gave the following error:
-[string "return MiniDoc.afterlines_to_code(MiniDoc.cur..."]:3: '<eof>' expected near '#'
+>lua
+  HueyTermLink.config = {
+    -- Opens the link under the mouse; any other click works as usual
+    mouse_key = '<LeftMouse>',
+    mouse_modes = { 't', 'n' },
+
+    -- Opens the link under the cursor in Normal mode
+    cursor_key = 'gf',
+
+    -- Set $FORCE_HYPERLINK for programs this nvim starts
+    force_hyperlink = true,
+
+    -- Warn when `cursor_key` finds no link
+    notify = true,
+
+    -- Return to Terminal mode after a click off a link
+    stay_in_terminal = true,
+  }
+<
+# Options ~
+
+Like mini.nvim's mappings, these never replace a mapping you made, global
+or for the buffer: yours wins.
+
+`mouse_key` - key that opens the link under the mouse, or `''` (or
+`false`) for none. Mapped in terminal buffers only. A plain click is safe: a link is an
+exact range, so a click either lands in one or is replayed unmapped.
+Ctrl+click is not used because Windows Terminal never forwards it.
+
+`mouse_modes` - modes `mouse_key` is mapped in.
+
+`cursor_key` - Normal mode key that opens the link under the cursor, or
+`''` (or `false`) for none. Mapped in terminal buffers only.
+
+`force_hyperlink` - set `$FORCE_HYPERLINK=1`, inherited by every program
+this nvim starts, so they link even though they don't know nvim's terminal.
+
+`notify` - warn when `cursor_key` finds no link.
+
+`stay_in_terminal` - a click off a link in Terminal mode leaves it, as
+|terminal-input| does without mouse reporting; with this, letting go of
+the button returns to Terminal mode. A drag still ends in Visual mode.
 
 ------------------------------------------------------------------------------
                                                            *HueyTermLink.open()*
