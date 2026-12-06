@@ -402,7 +402,7 @@ end
 --- @param ev table 'TermRequest' event
 H.on_term_request = function(ev)
   local _, uri = H.parse_osc8(ev.data.sequence)
-  -- Not OSC 8: leave it to the OSC 7 / OSC 9;4 handlers in 'huey/term.lua'.
+  -- Not OSC 8: someone else's, e.g. OSC 7501 for 'huey.term'.
   if not uri then return end
 
   local cursor = ev.data.cursor

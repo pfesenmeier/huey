@@ -344,4 +344,21 @@ T['report_buf ignores a buffer that is not a terminal'] = function()
   )
 end
 
+T['leaves OSC 7 to nvim: the cwd does not follow the terminal'] = function()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  local cwd = child.fn.getcwd()
+  -- the status after it shows the OSC 7 was read
+  start_term(
+    ([[printf '\033]7;file://host%s\033\\']]):format(dir)
+      .. '; '
+      .. osc('state=working')
+      .. '; sleep 30'
+  )
+  wait_icon('∿')
+  eq(child.fn.getcwd(), cwd)
+  eq(child.lua_get('vim.b[_G.term_buf].osc7_dir'), vim.NIL)
+  vim.fn.delete(dir, 'rf')
+end
+
 return T

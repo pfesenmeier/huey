@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### huey.term
+
+- No longer follows OSC 7: a terminal's `cd` doesn't change the window's
+  directory with `:lcd`, and `b:osc7_dir` is no longer set. That has nothing
+  to do with agent status, was undocumented, and broke on folders whose
+  names need escaping, such as ones with spaces. To keep it, copy the
+  snippet in `:help terminal-osc7` into your config.
+
 ### huey.projects
 
 - New commands, so projects and workspaces can be managed without
