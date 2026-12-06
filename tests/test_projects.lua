@@ -501,6 +501,78 @@ T['M.current()']['workspace']['is nil outside any project'] = function()
   eq(current('workspace'), vim.NIL)
 end
 
+T['server_dir'] = new_set()
+
+--- Permission bits of the folder at `path`, e.g. '700'.
+local mode_of = function(path)
+  return ('%o'):format(bit.band(vim.uv.fs_stat(path).mode, tonumber('777', 8)))
+end
+
+T['server_dir']['is created for this user alone'] = function()
+  local root = setup_live()
+  eq(mode_of(root .. '/servers'), '700')
+end
+
+T['server_dir']['an open one is closed to other users'] = function()
+  local root = new_projects()
+  vim.fn.mkdir(root .. '/servers', 'p', tonumber('755', 8))
+  child.lua([[require('huey.projects').setup(...)]], { setup_opts(root) })
+  eq(mode_of(root .. '/servers'), '700')
+end
+
+--- Sets up with a `server_dir` the child must not trust, as `kind` makes it:
+--- 'foreign' belongs to another user, 'link' is a link to a folder. A server
+--- listens there as `beta`. Notifications go to `_G.notes`.
+local setup_untrusted = function(kind)
+  local root = new_projects()
+  local real = root .. '/servers'
+  local o = setup_opts(root)
+  if kind == 'link' then
+    vim.fn.mkdir(real, 'p', tonumber('700', 8))
+    o.server_dir = root .. '/link'
+    vim.uv.fs_symlink(real, o.server_dir)
+  end
+  start_server(root, 'beta')
+  child.lua([[
+    _G.notes = {}
+    vim.notify = function(msg) table.insert(_G.notes, msg) end
+    _G.spawned = 0
+    local jobstart = vim.fn.jobstart
+    vim.fn.jobstart = function(...)
+      _G.spawned = _G.spawned + 1
+      return jobstart(...)
+    end
+  ]])
+  if kind == 'foreign' then
+    child.lua(
+      'local uid = vim.uv.getuid() + 1; vim.uv.getuid = function() return uid end'
+    )
+  end
+  child.lua(
+    [[_G.projects = require('huey.projects'); _G.projects.setup(...)]],
+    { o }
+  )
+end
+
+T['server_dir']['is not used when it is not this user’s alone'] = new_set({
+  parametrize = { { 'foreign' }, { 'link' } },
+})
+
+T['server_dir']['is not used when it is not this user’s alone']['by any server'] = function(
+  kind
+)
+  setup_untrusted(kind)
+  local why = kind == 'foreign' and 'belongs to another user' or 'is not a folder'
+  helpers.expect.match(child.lua_get('_G.notes[1]'), why)
+  eq(child.lua_get('_G.projects.servers()'), {})
+  eq(child.lua_get([[_G.projects.status('beta')]]), 'stopped')
+  eq(child.lua_get([[_G.projects.run('beta', nil, 'return 1')]]), vim.NIL)
+  eq(child.lua_get([[_G.projects.ensure('beta')]]), vim.NIL)
+  eq(child.lua_get('_G.spawned'), 0)
+  -- said once
+  eq(#child.lua_get('_G.notes'), 1)
+end
+
 T['M.ensure()'] = new_set()
 
 T['M.ensure()']['returns the socket of a running workspace server'] = function()

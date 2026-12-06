@@ -126,7 +126,8 @@ HueyProjects.setup = function(config)
   _G.HueyProjects = HueyProjects
   HueyProjects.config = vim.tbl_extend('force', H.default_config, config or {})
   H.store_cache = {}
-  vim.fn.mkdir(HueyProjects.config.server_dir, 'p')
+  H.server_dir_warned = {}
+  H.server_dir_ok()
   H.create_commands()
 end
 
@@ -145,6 +146,10 @@ end
 --- `server_dir` - where servers listen, as `<server_dir>/<project>/<ws>.sock`.
 --- It must be the same in every nvim. Without `$XDG_RUNTIME_DIR` (e.g. on
 --- macOS) `stdpath('run')` differs per process, so `$TMPDIR` is used instead.
+--- Anyone who can reach a socket there can run code in that server, so it
+--- must be a folder only you can use: it is created with mode 700, a looser
+--- mode is tightened, and one that is a link or belongs to another user is
+--- not used at all, with no server started or reached.
 ---
 --- `workspace_dir` - new workspaces go in
 --- `<workspace_dir>/<project>/<workspace>`, outside the repo, so they never
@@ -434,7 +439,12 @@ end
 ---   local cwd = HueyProjects.run('nvim', 'feature', 'return vim.fn.getcwd()')
 --- <
 HueyProjects.run = function(name, ws, code, args, on_done)
-  return rpc.run(H.sock_for(name, ws), code, args, on_done)
+  local sock = H.sock_for(name, ws)
+  if not rpc.is_self(sock) and not H.server_dir_ok() then
+    if on_done then vim.schedule(function() on_done(nil) end) end
+    return
+  end
+  return rpc.run(sock, code, args, on_done)
 end
 
 -- Workspaces -----------------------------------------------------------------
@@ -922,8 +932,43 @@ H.sock_for = function(name, ws)
     .. '.sock'
 end
 
+-- Whether servers may listen in `server_dir`: true when it is a folder of
+-- this user's that no one else can use, creating it or tightening its mode
+-- as needed. Otherwise a socket there may be someone else's, who would see the
+-- Lua sent to it and could take over the UI on `:connect`, so it is false,
+-- after saying why once.
+H.server_dir_ok = function()
+  local dir = HueyProjects.config.server_dir
+  if not vim.uv.fs_lstat(dir) then vim.fn.mkdir(dir, 'p', tonumber('700', 8)) end
+  local stat = vim.uv.fs_lstat(dir)
+  local why
+  if not stat then
+    why = "couldn't be created"
+  elseif stat.type ~= 'directory' then
+    why = 'is not a folder'
+  elseif stat.uid ~= vim.uv.getuid() then
+    why = 'belongs to another user'
+  elseif bit.band(stat.mode, tonumber('077', 8)) ~= 0 then
+    if not vim.uv.fs_chmod(dir, tonumber('700', 8)) then
+      why = 'is open to other users and its mode could not be set to 700'
+    end
+  end
+  if not why then return true end
+  if not H.server_dir_warned[why] then
+    H.server_dir_warned[why] = true
+    local msg = '`server_dir` %s %s, so no servers are used: remove it, or set '
+      .. 'another `server_dir`'
+    H.notify(msg:format(dir, why), 'ERROR')
+  end
+  return false
+end
+
+-- Reasons `H.server_dir_ok()` has already given
+H.server_dir_warned = {}
+
 H.probe = function(sock)
   if not vim.uv.fs_stat(sock) then return false end
+  if not H.server_dir_ok() then return false end
   local ok, chan = pcall(vim.fn.sockconnect, 'pipe', sock, { rpc = true })
   if not ok or chan == 0 then return false end
   pcall(vim.fn.chanclose, chan)
@@ -964,7 +1009,8 @@ H.spawn = function(sock, path)
     H.notify(('socket path is too long (%d bytes): %s'):format(#sock, fix), 'ERROR')
     return false
   end
-  vim.fn.mkdir(vim.fs.dirname(sock), 'p')
+  if not H.server_dir_ok() then return false end
+  vim.fn.mkdir(vim.fs.dirname(sock), 'p', tonumber('700', 8))
   -- progpath, not 'nvim': run the same nvim binary as this one
   vim.fn.jobstart({
     vim.v.progpath ~= '' and vim.v.progpath or 'nvim',
