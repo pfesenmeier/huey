@@ -33,18 +33,17 @@ make format                                # stylua
 
 Commit the regenerated `doc/`: CI fails when it is out of date.
 
-## Claude Code plugin
+## Agent skills
 
-The plugin is `claude/`, and `.claude-plugin/marketplace.json` makes the repo
-its marketplace. Neovim never loads either. After changing them:
+The skills are in `skills/`, one folder per skill with its `SKILL.md`.
+Neovim never loads them. Keep them agent-neutral: refer to "the agent" and
+"a shell command", not to one agent's tool names, and name a script by its
+place in the skill's folder rather than through an agent-specific variable
+such as `${CLAUDE_SKILL_DIR}`. Agent-specific front matter (`allowed-tools`)
+is fine, as other agents ignore it. To try a change, link the folder into
+your agent's skills folder (see [skills/README.md](skills/README.md)).
 
-```sh
-claude plugin validate .
-claude --plugin-dir ./claude    # try the skills without installing
-```
-
-Bump `version` in `claude/.claude-plugin/plugin.json` for a release, so
-installed copies update. `tests/test_nvim_run.lua` tests `nvim-run`.
+`tests/test_nvim_run.lua` tests `nvim-run`.
 
 ## Documentation
 

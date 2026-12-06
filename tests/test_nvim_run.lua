@@ -4,7 +4,7 @@ local child = helpers.new_child_neovim()
 local eq = helpers.expect.equality
 local new_set = MiniTest.new_set
 
--- The `nvim-run` Claude skill (claude/skills/nvim-run). Each case runs
+-- The `nvim-run` agent skill (skills/nvim-run). Each case runs
 -- the real client from a terminal in a child nvim, as Claude Code would from
 -- its own terminal, so `$NVIM` points at the child.
 local T = new_set({
@@ -20,7 +20,7 @@ local T = new_set({
 })
 
 local nvim_run =
-  vim.fs.normalize(vim.fn.fnamemodify('claude/skills/nvim-run/nvim-run', ':p'))
+  vim.fs.normalize(vim.fn.fnamemodify('skills/nvim-run/nvim-run', ':p'))
 
 --- Writes `body` to a temp shell script and returns its path, so commands
 --- never need quoting through several layers.
