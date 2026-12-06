@@ -135,8 +135,7 @@ end
 ---
 --- Default values:
 ---@eval return MiniDoc.afterlines_to_code(MiniDoc.current.eval_section)
----
---- # Options ~
+---@text # Options ~
 ---
 --- `store` - JSON file holding a list of `{ "name": ..., "path": ... }`.
 --- `:HueyProjectAdd` appends to it, and it can be edited by hand. Every

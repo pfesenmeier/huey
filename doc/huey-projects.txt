@@ -128,8 +128,36 @@ Usage ~
 Module config
 
 Default values:
-MINIDOC ERROR. Parsing Lua code gave the following error:
-[string "return MiniDoc.afterlines_to_code(MiniDoc.cur..."]:3: '<eof>' expected near '#'
+>lua
+  HueyProjects.config = {
+    -- JSON list of projects that `:HueyProjectAdd` appends to
+    store = <stdpath('data')>/projects.json,
+
+    -- Where servers listen
+    server_dir = <stdpath('run')>/projects, -- $TMPDIR/nvim-projects-<user> without $XDG_RUNTIME_DIR
+
+    -- Where new workspaces go
+    workspace_dir = <stdpath('data')>/workspaces,
+  }
+<
+# Options ~
+
+`store` - JSON file holding a list of `{ "name": ..., "path": ... }`.
+`:HueyProjectAdd` appends to it, and it can be edited by hand. Every
+server re-reads it when it changes, so a project added in one shows up in
+all. Point it at a file in your dotfiles to keep the list with them.
+
+`server_dir` - where servers listen, as `<server_dir>/<project>/<ws>.sock`.
+It must be the same in every nvim. Without `$XDG_RUNTIME_DIR` (e.g. on
+macOS) `stdpath('run')` differs per process, so `$TMPDIR` is used instead.
+Anyone who can reach a socket there can run code in that server, so it
+must be a folder only you can use: it is created with mode 700, a looser
+mode is tightened, and one that is a link or belongs to another user is
+not used at all, with no server started or reached.
+
+`workspace_dir` - new workspaces go in
+`<workspace_dir>/<project>/<workspace>`, outside the repo, so they never
+show up in its own file listings.
 
 ------------------------------------------------------------------------------
                                                            *HueyProjects.list()*

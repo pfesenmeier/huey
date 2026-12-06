@@ -72,8 +72,7 @@ local H = {}
 ---
 --- Default values:
 ---@eval return MiniDoc.afterlines_to_code(MiniDoc.current.eval_section)
----
---- # Options ~
+---@text # Options ~
 ---
 --- Like mini.nvim's mappings, these never replace a mapping you made, global
 --- or for the buffer: yours wins.
