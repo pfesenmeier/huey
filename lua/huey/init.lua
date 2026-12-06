@@ -37,7 +37,6 @@
 --- - |huey.term|     - agent status from OSC 7501 in terminal buffers, for the
 ---   tabline and notifications.
 --- - |huey.termlink| - clickable OSC 8 links in terminal buffers.
---- - |huey.presentation| - a folder of Markdown files as slides in a float.
 ---
 --- # Dependencies ~
 ---
@@ -49,8 +48,8 @@
 --- - |huey.explorer| requires |huey.projects| and |huey.agents|.
 --- - |huey.agents| and |huey.explorer| show an agent's state only when
 ---   |huey.term| is set up in the server it runs in.
---- - |huey.agents|, |huey.term|, |huey.termlink| and |huey.presentation| need
----   no other huey module.
+--- - |huey.agents|, |huey.term| and |huey.termlink| need no other huey
+---   module.
 ---
 --- Optional:
 --- - 'mini.pick' - used by the pickers of |huey.projects| when set up;

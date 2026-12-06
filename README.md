@@ -53,7 +53,6 @@ Each module is set up on its own, in the style of
 | huey.explorer | Floating panes to see and edit projects, workspaces and agents | [README](readmes/huey-explorer.md) | [Help](doc/huey-explorer.txt) |
 | huey.term | Agent state in terminal buffers: tabline icons and notifications | [README](readmes/huey-term.md) | [Help](doc/huey-term.txt) |
 | huey.termlink | Clickable links in terminal buffers | [README](readmes/huey-termlink.md) | [Help](doc/huey-termlink.txt) |
-| huey.presentation | A folder of Markdown files as slides | [README](readmes/huey-presentation.md) | [Help](doc/huey-presentation.txt) |
 
 `huey.explorer` needs `huey.projects` and `huey.agents`. `huey.agents`
 stands alone, in this nvim, and finds agents in every workspace when

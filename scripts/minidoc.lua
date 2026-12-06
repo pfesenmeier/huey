@@ -46,7 +46,6 @@ local modules = {
   'explorer',
   'term',
   'termlink',
-  'presentation',
 }
 
 -- Files documented in another module's help, by module. 'lua/huey/status.lua'

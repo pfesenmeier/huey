@@ -18,7 +18,6 @@ T['sets up alone'] = new_set({
     { 'termlink' },
     { 'projects' },
     { 'agents' },
-    { 'presentation' },
   },
 })
 
