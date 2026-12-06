@@ -73,16 +73,19 @@ Set it up early (not lazily) when a start screen lists projects: >lua
   already in use gets its parent folder prefixed (`work-api`).
 - `:HueyProjectConnect <label>` - move the UI to that workspace, starting
   its server if needed.
-- `:HueyProjectStop <label>` - stop that workspace's server, or every one
-  of a project given by name, and leave the UI where it is.
+- `:HueyProjectStop[!] <label>` - stop that workspace's server, or every
+  one of a project given by name, and leave the UI where it is. Refused
+  while a server has unsaved changes; `!` discards them.
 - `:HueyProjectQuit` - stop this server and move to the next running one,
   or quit when there is none. See |HueyProjects.quit()|.
-- `:HueyProjectRemove <project>` - drop a project from the list, stopping
-  its servers. Nothing on disk is touched. See |HueyProjects.remove()|.
+- `:HueyProjectRemove[!] <project>` - drop a project from the list,
+  stopping its servers. Nothing on disk is touched. `!` discards unsaved
+  changes in them. See |HueyProjects.remove()|.
 - `:HueyProjectAddWorkspace[!] <label>` - create a workspace (see
   |HueyProjects.add_workspace()|). With `!`, move the UI to it.
-- `:HueyProjectRemoveWorkspace <label>` - stop a workspace's server, then
-  forget it and delete its folder. See |HueyProjects.remove_workspace()|.
+- `:HueyProjectRemoveWorkspace[!] <label>` - stop a workspace's server,
+  then forget it and delete its folder. `!` discards unsaved changes in
+  its server. See |HueyProjects.remove_workspace()|.
 - `:HueyProjectVcs [label]` - show jjui (jj) or lazygit (git) in a
   workspace, the current one by default, and move the UI there. See
   |HueyProjects.open_vcs_ui()|.
@@ -160,12 +163,14 @@ Return ~
 
 ------------------------------------------------------------------------------
                                                          *HueyProjects.remove()*
-                         `HueyProjects.remove`({name})
+                     `HueyProjects.remove`({name}, {force})
 Removes project `name`, stopping every server it has running first; once
 it is gone they could no longer be found. Nothing on disk is touched. The
-project this nvim is in stays.
+project this nvim is in stays, and so does one with a server holding
+unsaved changes, unless `force`.
 Parameters ~
 {name} `(string)`
+{force} `(boolean?)` discard unsaved changes in its servers
 Return ~
 `(boolean)` `(optional)` true when removed
 
@@ -225,12 +230,16 @@ Parameters ~
 
 ------------------------------------------------------------------------------
                                                            *HueyProjects.stop()*
-                       `HueyProjects.stop`({name}, {ws})
+                   `HueyProjects.stop`({name}, {ws}, {force})
 Stops the server of workspace `ws` of project `name`, or every server of
-the project when `ws` is nil.
+the project when `ws` is nil. Stops none while one has unsaved changes,
+unless `force`.
 Parameters ~
 {name} `(string)`
 {ws} `(string?)`
+{force} `(boolean?)` discard unsaved changes
+Return ~
+`(boolean)` `(optional)` true when stopped
 
 ------------------------------------------------------------------------------
                                                            *HueyProjects.quit()*
@@ -302,15 +311,18 @@ Return ~
 
 ------------------------------------------------------------------------------
                                                *HueyProjects.remove_workspace()*
-                 `HueyProjects.remove_workspace`({name}, {ws})
+             `HueyProjects.remove_workspace`({name}, {ws}, {force})
 Deletes workspace `ws` of project `name`: stops its server, and any
 agents in it, then forgets it and deletes its folder. With jj its commit
-is kept; with git its branch is, and a worktree with uncommitted changes
-is refused before anything stops. Refuses `default`, which is the
-project's own folder, and the workspace this nvim is in.
+is kept, with every change in its folder recorded first; with git its
+branch is, and a worktree with uncommitted changes is refused before
+anything stops. Refuses `default`, which is the project's own folder, the
+workspace this nvim is in, and, unless `force`, one whose server has
+unsaved changes.
 Parameters ~
 {name} `(string)`
 {ws} `(string)`
+{force} `(boolean?)` discard unsaved changes in its server
 Return ~
 `(boolean)` `(optional)` true when removed
 

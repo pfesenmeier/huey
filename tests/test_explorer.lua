@@ -1300,7 +1300,11 @@ local set_state = function(label, bufnr, state, icon)
   )
 end
 
-local refresh = function() child.lua('_G.explorer.H.refresh()') end
+-- The read is async: let its answer arrive
+local refresh = function()
+  child.lua('_G.explorer.H.refresh()')
+  child.poke_eventloop()
+end
 
 T['status']['projects count their agents by state, most urgent first'] = function()
   setup_agents({
@@ -1420,6 +1424,22 @@ T['status']['refreshes on its own while open'] = function()
   vim.uv.sleep(1200)
   child.poke_eventloop()
   eq(glyphs(), { '⏸ ' })
+end
+
+T['status']['refreshing never waits on the servers, nor stacks up reads'] = function()
+  setup_agents({ beta = { working } })
+  open()
+  child.lua([[
+    _G.reads = 0
+    -- a server that never answers
+    require('huey.agents').list = function(on_done)
+      assert(on_done, 'refresh waited on the servers')
+      _G.reads = _G.reads + 1
+    end
+  ]])
+  refresh()
+  refresh()
+  eq(child.lua_get('_G.reads'), 1)
 end
 
 T['workspace with agent'] = new_set()

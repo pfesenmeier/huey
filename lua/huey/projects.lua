@@ -72,16 +72,19 @@
 ---   already in use gets its parent folder prefixed (`work-api`).
 --- - `:HueyProjectConnect <label>` - move the UI to that workspace, starting
 ---   its server if needed.
---- - `:HueyProjectStop <label>` - stop that workspace's server, or every one
----   of a project given by name, and leave the UI where it is.
+--- - `:HueyProjectStop[!] <label>` - stop that workspace's server, or every
+---   one of a project given by name, and leave the UI where it is. Refused
+---   while a server has unsaved changes; `!` discards them.
 --- - `:HueyProjectQuit` - stop this server and move to the next running one,
 ---   or quit when there is none. See |HueyProjects.quit()|.
---- - `:HueyProjectRemove <project>` - drop a project from the list, stopping
----   its servers. Nothing on disk is touched. See |HueyProjects.remove()|.
+--- - `:HueyProjectRemove[!] <project>` - drop a project from the list,
+---   stopping its servers. Nothing on disk is touched. `!` discards unsaved
+---   changes in them. See |HueyProjects.remove()|.
 --- - `:HueyProjectAddWorkspace[!] <label>` - create a workspace (see
 ---   |HueyProjects.add_workspace()|). With `!`, move the UI to it.
---- - `:HueyProjectRemoveWorkspace <label>` - stop a workspace's server, then
----   forget it and delete its folder. See |HueyProjects.remove_workspace()|.
+--- - `:HueyProjectRemoveWorkspace[!] <label>` - stop a workspace's server,
+---   then forget it and delete its folder. `!` discards unsaved changes in
+---   its server. See |HueyProjects.remove_workspace()|.
 --- - `:HueyProjectVcs [label]` - show jjui (jj) or lazygit (git) in a
 ---   workspace, the current one by default, and move the UI there. See
 ---   |HueyProjects.open_vcs_ui()|.
@@ -250,10 +253,12 @@ end
 
 --- Removes project `name`, stopping every server it has running first; once
 --- it is gone they could no longer be found. Nothing on disk is touched. The
---- project this nvim is in stays.
+--- project this nvim is in stays, and so does one with a server holding
+--- unsaved changes, unless `force`.
 ---@param name string
+---@param force boolean? discard unsaved changes in its servers
 ---@return boolean? true when removed
-HueyProjects.remove = function(name)
+HueyProjects.remove = function(name, force)
   local stored = H.read_store()
   local kept = vim.tbl_filter(function(p) return p.name ~= name end, stored)
   if #kept == #stored then return H.no_project(name) end
@@ -266,9 +271,15 @@ HueyProjects.remove = function(name)
       'ERROR'
     )
   end
-  for _, ws in ipairs(H.running_workspaces(name)) do
-    H.stop_one(H.sock_for(name, ws))
+  local socks = vim.tbl_map(
+    function(ws) return H.sock_for(name, ws) end,
+    H.running_workspaces(name)
+  )
+  local unsaved = not force and H.unsaved_in(socks)
+  if unsaved then
+    return H.notify(("can't remove %s: %s"):format(name, unsaved), 'ERROR')
   end
+  vim.iter(socks):each(H.stop_one)
   H.write_store(kept)
   return true
 end
@@ -354,10 +365,13 @@ HueyProjects.connect = function(name, ws, stop_current)
 end
 
 --- Stops the server of workspace `ws` of project `name`, or every server of
---- the project when `ws` is nil.
+--- the project when `ws` is nil. Stops none while one has unsaved changes,
+--- unless `force`.
 ---@param name string
 ---@param ws string?
-HueyProjects.stop = function(name, ws)
+---@param force boolean? discard unsaved changes
+---@return boolean? true when stopped
+HueyProjects.stop = function(name, ws, force)
   local all = ws and { ws } or H.running_workspaces(name)
   local socks = vim.tbl_filter(
     H.probe,
@@ -369,7 +383,15 @@ HueyProjects.stop = function(name, ws)
       'WARN'
     )
   end
+  local unsaved = not force and H.unsaved_in(socks)
+  if unsaved then
+    return H.notify(
+      ("can't stop %s: %s"):format(HueyProjects.label(name, ws), unsaved),
+      'ERROR'
+    )
+  end
   vim.iter(socks):each(H.stop_one)
+  return true
 end
 
 --- Closes this server, moving the UI to the next running one (in
@@ -484,13 +506,16 @@ end
 
 --- Deletes workspace `ws` of project `name`: stops its server, and any
 --- agents in it, then forgets it and deletes its folder. With jj its commit
---- is kept; with git its branch is, and a worktree with uncommitted changes
---- is refused before anything stops. Refuses `default`, which is the
---- project's own folder, and the workspace this nvim is in.
+--- is kept, with every change in its folder recorded first; with git its
+--- branch is, and a worktree with uncommitted changes is refused before
+--- anything stops. Refuses `default`, which is the project's own folder, the
+--- workspace this nvim is in, and, unless `force`, one whose server has
+--- unsaved changes.
 ---@param name string
 ---@param ws string
+---@param force boolean? discard unsaved changes in its server
 ---@return boolean? true when removed
-HueyProjects.remove_workspace = function(name, ws)
+HueyProjects.remove_workspace = function(name, ws, force)
   local refuse = function(why)
     H.notify(
       ("can't remove %s: %s"):format(HueyProjects.label(name, ws), why),
@@ -504,13 +529,15 @@ HueyProjects.remove_workspace = function(name, ws)
   end
   local found = H.find_workspace(name, ws)
   if not found then return end
+  -- jj names no folder for a workspace whose folder is gone
+  local exists = found.path ~= '' and vim.uv.fs_stat(found.path) ~= nil
   -- never delete the project folder or a folder holding it
   local real = function(p) return vim.fs.normalize(vim.fn.resolve(p)) .. '/' end
-  if vim.startswith(real(H.find(name).path), real(found.path)) then
+  if exists and vim.startswith(real(H.find(name).path), real(found.path)) then
     return refuse('its folder holds the project')
   end
   local kind = HueyProjects.vcs(name)
-  if kind == 'git' and vim.uv.fs_stat(found.path) then
+  if kind == 'git' and exists then
     local changes = H.git(found.path, { 'status', '--porcelain' })
     if changes == nil then return refuse('`git status` failed in it') end
     if changes ~= '' then
@@ -519,12 +546,20 @@ HueyProjects.remove_workspace = function(name, ws)
   end
 
   local sock = H.sock_for(name, ws)
-  if H.probe(sock) then H.stop_one(sock) end
-  local ok, err = H.vcs[kind].remove(H.find(name).path, ws, found.path)
+  if H.probe(sock) then
+    local unsaved = not force and H.unsaved_in({ sock })
+    if unsaved then return refuse(unsaved) end
+    H.stop_one(sock)
+  end
+  local path = exists and found.path or nil
+  local ok, err = H.vcs[kind].remove(H.find(name).path, ws, path)
   if not ok then return H.notify(err, 'ERROR') end
   -- the folder may already be gone, which is fine
-  local exists = vim.uv.fs_stat(found.path) ~= nil
-  if exists and vim.fn.delete(found.path, 'rf') ~= 0 then
+  if
+    exists
+    and vim.uv.fs_stat(found.path)
+    and vim.fn.delete(found.path, 'rf') ~= 0
+  then
     local msg = 'forgot %s but failed to delete %s: delete it by hand'
     return H.notify(msg:format(HueyProjects.label(name, ws), found.path), 'ERROR')
   end
@@ -680,6 +715,19 @@ H.code_show_ui = [[
   return buf
 ]]
 
+-- Names of the buffers with unsaved changes, which stopping the server with
+-- `qa!` would lose
+H.code_unsaved = [[
+  local out = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.bo[b].modified and vim.bo[b].buftype == '' then
+      local name = vim.api.nvim_buf_get_name(b)
+      out[#out + 1] = name == '' and '[No Name]' or vim.fn.fnamemodify(name, ':~:.')
+    end
+  end
+  return out
+]]
+
 -- Helper functionality =======================================================
 
 -- Settings -------------------------------------------------------------------
@@ -710,9 +758,10 @@ H.create_commands = function()
   command('HueyProjectStop', function(o)
     -- a bare project name stops all of its servers
     local name, ws = H.parse_label(o.args)
-    HueyProjects.stop(name, o.args:find('/') and ws or nil)
+    HueyProjects.stop(name, o.args:find('/') and ws or nil, o.bang)
   end, {
     nargs = 1,
+    bang = true,
     complete = function()
       local out = vim.tbl_map(function(p) return p.name end, HueyProjects.list())
       for _, s in ipairs(HueyProjects.servers()) do
@@ -722,7 +771,7 @@ H.create_commands = function()
       end
       return out
     end,
-    desc = "Stop a project's servers, or one workspace's",
+    desc = "Stop a project's servers, or one workspace's; with ! discard unsaved changes",
   })
 
   command('HueyProjectQuit', function() HueyProjects.quit() end, {
@@ -730,13 +779,16 @@ H.create_commands = function()
   })
 
   command('HueyProjectRemove', function(o)
-    if HueyProjects.remove(o.args) then H.notify(("removed '%s'"):format(o.args)) end
+    if HueyProjects.remove(o.args, o.bang) then
+      H.notify(("removed '%s'"):format(o.args))
+    end
   end, {
     nargs = 1,
+    bang = true,
     complete = function()
       return vim.tbl_map(function(p) return p.name end, HueyProjects.list())
     end,
-    desc = 'Drop a project from the list, stopping its servers',
+    desc = 'Drop a project from the list, stopping its servers; with ! discard unsaved changes',
   })
 
   command('HueyProjectAddWorkspace', function(o)
@@ -757,11 +809,12 @@ H.create_commands = function()
   command('HueyProjectRemoveWorkspace', function(o)
     local name, ws = H.parse_ws_arg(o.args)
     if not name then return end
-    if HueyProjects.remove_workspace(name, ws) then
+    if HueyProjects.remove_workspace(name, ws, o.bang) then
       H.notify(('removed %s'):format(HueyProjects.label(name, ws)))
     end
   end, {
     nargs = 1,
+    bang = true,
     complete = function()
       local out = {}
       for _, p in ipairs(HueyProjects.list()) do
@@ -773,7 +826,7 @@ H.create_commands = function()
       end
       return out
     end,
-    desc = 'Delete a workspace, stopping its server',
+    desc = 'Delete a workspace, stopping its server; with ! discard unsaved changes',
   })
 
   command('HueyProjectVcs', function(o)
@@ -945,6 +998,22 @@ H.spawn = function(sock, path)
   return true
 end
 
+-- Why the servers at `socks` can't be stopped without losing work: the
+-- buffers with unsaved changes in them. Nil when there are none, or a server
+-- doesn't answer; a hung server must still be stoppable.
+H.unsaved_in = function(socks)
+  local names = {}
+  for _, sock in ipairs(socks) do
+    vim.list_extend(names, rpc.run(sock, H.code_unsaved) or {})
+  end
+  if #names == 0 then return end
+  return ('unsaved changes in %s. Save them, or force it with !'):format(
+    table.concat(names, ', ')
+  )
+end
+
+-- Stops the server at `sock` with `qa!`, which discards unsaved changes:
+-- callers check `H.unsaved_in()` first
 H.stop_one = function(sock)
   local ok, chan = pcall(vim.fn.sockconnect, 'pipe', sock, { rpc = true })
   if not ok or chan == 0 then return end
@@ -982,7 +1051,8 @@ H.run_vcs = function(prog, root, args)
 end
 
 -- What each version control system does for workspaces. Every function runs
--- in the project's folder `root`; on failure it returns nil and why.
+-- in the project's folder `root`; on failure it returns nil and why. `remove`
+-- gets the workspace's folder, or nil when it is gone.
 H.vcs = {}
 
 H.vcs.jj = {
@@ -1024,8 +1094,15 @@ H.vcs.jj = {
     )
   end,
 
-  -- jj keeps the working copy's commit, so nothing is lost
-  remove = function(root, ws)
+  -- jj keeps the working copy's commit, but only holds the changes it has
+  -- seen: forgetting looks at no folder, and the folder is deleted next. So
+  -- any jj command in the folder first records edits made since jj last ran
+  -- there. When it fails (e.g. a stale working copy) nothing is removed.
+  remove = function(root, ws, path)
+    if path then
+      local _, err = H.run_vcs('jj', path, { 'status' })
+      if err then return nil, "couldn't record its changes, so kept it: " .. err end
+    end
     return H.run_vcs('jj', root, { 'workspace', 'forget', ws })
   end,
 }
@@ -1070,9 +1147,7 @@ H.vcs.git = {
 
   -- Keeps the branch. A worktree whose folder is gone is only pruned.
   remove = function(root, _, path)
-    if not vim.uv.fs_stat(path) then
-      return H.run_vcs('git', root, { 'worktree', 'prune' })
-    end
+    if not path then return H.run_vcs('git', root, { 'worktree', 'prune' }) end
     return H.run_vcs('git', root, { 'worktree', 'remove', path })
   end,
 }
