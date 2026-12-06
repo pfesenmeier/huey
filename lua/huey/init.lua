@@ -65,13 +65,13 @@
 --- # Installation ~
 ---
 --- With |vim.pack|: >lua
----   vim.pack.add({ 'https://github.com/pfesenmeier/huey' })
+---   vim.pack.add({ 'https://github.com/pfesenmeier/huey.nvim' })
 --- <
 --- With 'mini.deps': >lua
----   MiniDeps.add('pfesenmeier/huey')
+---   MiniDeps.add('pfesenmeier/huey.nvim')
 --- <
 --- With 'folke/lazy.nvim': >lua
----   { 'pfesenmeier/huey', lazy = false }
+---   { 'pfesenmeier/huey.nvim', lazy = false }
 --- <
 --- Then set up the modules you want: >lua
 ---   require('huey.projects').setup()

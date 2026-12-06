@@ -11,7 +11,7 @@ or git worktree), and see what all of them are doing from one Neovim.
 1. Install it, e.g. with `vim.pack`:
 
    ```lua
-   vim.pack.add({ 'https://github.com/pfesenmeier/huey' })
+   vim.pack.add({ 'https://github.com/pfesenmeier/huey.nvim' })
    ```
 
 2. Set it up in your config (not lazily, see [below](#setup)):
@@ -77,10 +77,10 @@ Other plugin managers:
 
 ```lua
 -- mini.deps
-MiniDeps.add('pfesenmeier/huey')
+MiniDeps.add('pfesenmeier/huey.nvim')
 
 -- lazy.nvim
-{ 'pfesenmeier/huey', lazy = false }
+{ 'pfesenmeier/huey.nvim', lazy = false }
 ```
 
 Optional tools:
@@ -99,7 +99,7 @@ terminal you can watch, and `/huey:nvim-state` reads your editor's buffers,
 selection and diagnostics. It installs separately:
 
 ```sh
-claude plugin marketplace add pfesenmeier/huey
+claude plugin marketplace add pfesenmeier/huey.nvim
 claude plugin install huey@huey
 ```
 

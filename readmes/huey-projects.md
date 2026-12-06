@@ -6,7 +6,7 @@ See more details in [Features](#features) and [Documentation](../doc/huey-projec
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey). See its
+⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). See its
 page for installation, dependencies and common design principles.
 
 ---
@@ -67,7 +67,7 @@ which is also a git repo, uses jj.
 
 ## Installation
 
-Part of [huey](https://github.com/pfesenmeier/huey); install that.
+Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that.
 
 Optional: `jj` or `git` for workspaces, `fd` to list folders when adding a
 project, mini.pick for richer pickers, `jjui` or `lazygit` for `J` in the

@@ -3,8 +3,8 @@
   "description": "Skills for Claude Code running inside Neovim: run commands in a terminal buffer you can watch (nvim-run) and read the editor's state (nvim-state).",
   "version": "0.1.0",
   "author": { "name": "Paul Fesenmeier" },
-  "homepage": "https://github.com/pfesenmeier/huey",
-  "repository": "https://github.com/pfesenmeier/huey",
+  "homepage": "https://github.com/pfesenmeier/huey.nvim",
+  "repository": "https://github.com/pfesenmeier/huey.nvim",
   "license": "MIT",
   "keywords": ["neovim", "nvim", "terminal"]
 }

@@ -6,7 +6,7 @@ See more details in [Features](#features) and [Documentation](../doc/huey-explor
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey). See its
+⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). See its
 page for installation, dependencies and common design principles.
 
 ---
@@ -122,7 +122,7 @@ flowchart TB
 
 ## Installation
 
-Part of [huey](https://github.com/pfesenmeier/huey); install that. Needs
+Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that. Needs
 `huey.projects` set up first, `huey.agents` (set it up only to change
 `agent_cmd`; leave its `servers` unset), and `huey.term` in every project server for
 agent states.
