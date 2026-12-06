@@ -32,11 +32,15 @@ local setup = function(config)
   child.lua([[require('huey.presentation').setup(...)]], { config or {} })
 end
 
-local open = function(dir) return child.lua_get([[HueyPresentation.open(...)]], { dir }) end
+local open = function(dir)
+  return child.lua_get([[HueyPresentation.open(...)]], { dir })
+end
 local index = function() return child.lua_get([[HueyPresentation.get_state().index]]) end
 local is_open = function() return child.lua_get([[HueyPresentation.is_open()]]) end
 local title = function()
-  local t = child.lua_get([[vim.api.nvim_win_get_config(HueyPresentation.H.state.win).title]])
+  local t = child.lua_get(
+    [[vim.api.nvim_win_get_config(HueyPresentation.H.state.win).title]]
+  )
   -- a title is a list of { text, hl } chunks
   return t[1][1]
 end
@@ -88,7 +92,10 @@ T['open()']['lists only Markdown files'] = function()
   local dir = default_deck()
   open(dir)
   local files = child.lua_get('HueyPresentation.get_state().files')
-  eq(vim.tbl_map(vim.fs.basename, files), { '01-intro.md', '02-middle.md', '03-end.md' })
+  eq(
+    vim.tbl_map(vim.fs.basename, files),
+    { '01-intro.md', '02-middle.md', '03-end.md' }
+  )
 end
 
 T['open()']['warns and opens nothing for a folder with no slides'] = function()
@@ -290,14 +297,24 @@ local center_deck = function(slide)
 end
 
 T['front matter']['is not shown and is in get_state()'] = function()
-  open(new_deck({ ['01.md'] = { '---', 'center: true', 'title: "Huey"', '---', '# Hi' } }))
+  open(new_deck({
+    ['01.md'] = { '---', 'center: true', 'title: "Huey"', '---', '# Hi' },
+  }))
   eq(child.get_lines(), { '# Hi' })
-  eq(child.lua_get('HueyPresentation.get_state().meta'), { center = true, title = 'Huey' })
+  eq(
+    child.lua_get('HueyPresentation.get_state().meta'),
+    { center = true, title = 'Huey' }
+  )
 end
 
 T['front matter']['reads true and false words'] = function()
-  local parse = function(lines) return child.lua_get('HueyPresentation.H.parse_front_matter(...)', { lines }) end
-  eq(parse({ '---', 'a: yes', 'b: Off', "c: 'x'", 'd: 1', '...' }), { a = true, b = false, c = 'x', d = '1' })
+  local parse = function(lines)
+    return child.lua_get('HueyPresentation.H.parse_front_matter(...)', { lines })
+  end
+  eq(
+    parse({ '---', 'a: yes', 'b: Off', "c: 'x'", 'd: 1', '...' }),
+    { a = true, b = false, c = 'x', d = '1' }
+  )
 end
 
 T['front matter']['needs a closing line and the first line'] = function()
@@ -322,7 +339,15 @@ T['front matter']['center: true centers each line and the slide'] = function()
 end
 
 T['front matter']['keeps a code block aligned'] = function()
-  open(center_deck({ '---', 'center: true', '---', '```lua', 'local x = 1', 'x = x + 100', '```' }))
+  open(center_deck({
+    '---',
+    'center: true',
+    '---',
+    '```lua',
+    'local x = 1',
+    'x = x + 100',
+    '```',
+  }))
   local pad = math.floor((child.api.nvim_win_get_width(0) - 11) / 2)
   eq(layout().pads, { pad, pad, pad, pad })
 end
@@ -334,7 +359,10 @@ end
 
 T['front matter']['center in the config is the default'] = function()
   setup({ center = true, window = { width = 40, height = 20 } })
-  local dir = new_deck({ ['01.md'] = { '# Hi' }, ['02.md'] = { '---', 'center: false', '---', '# Hi' } })
+  local dir = new_deck({
+    ['01.md'] = { '# Hi' },
+    ['02.md'] = { '---', 'center: false', '---', '# Hi' },
+  })
   open(dir)
   eq(layout().pads[1] > 0, true)
   child.type_keys('l')
@@ -342,7 +370,10 @@ T['front matter']['center in the config is the default'] = function()
 end
 
 T['front matter']['moving between slides centers each anew'] = function()
-  local dir = new_deck({ ['01.md'] = { '---', 'center: true', '---', '# Hi' }, ['02.md'] = { '# Hi' } })
+  local dir = new_deck({
+    ['01.md'] = { '---', 'center: true', '---', '# Hi' },
+    ['02.md'] = { '# Hi' },
+  })
   open(dir)
   eq(layout().pads[1] > 0, true)
   child.type_keys('l')

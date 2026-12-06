@@ -148,12 +148,19 @@ HueyPresentation.config = {
 ---   require('huey.presentation').setup({ dir = '~/talks/huey' })
 --- <
 HueyPresentation.setup = function(config)
-  HueyPresentation.config = vim.tbl_deep_extend('force', H.default_config, config or {})
+  HueyPresentation.config =
+    vim.tbl_deep_extend('force', H.default_config, config or {})
   _G.HueyPresentation = HueyPresentation
 
-  vim.api.nvim_create_user_command('HueyPresentation', function(o)
-    HueyPresentation.toggle(o.args ~= '' and o.args or nil)
-  end, { nargs = '?', complete = 'dir', desc = 'Toggle a presentation of a folder of Markdown files' })
+  vim.api.nvim_create_user_command(
+    'HueyPresentation',
+    function(o) HueyPresentation.toggle(o.args ~= '' and o.args or nil) end,
+    {
+      nargs = '?',
+      complete = 'dir',
+      desc = 'Toggle a presentation of a folder of Markdown files',
+    }
+  )
 
   local group = vim.api.nvim_create_augroup('HueyPresentation', {})
   vim.api.nvim_create_autocmd('VimResized', {
@@ -180,7 +187,10 @@ HueyPresentation.open = function(dir)
   dir = H.resolve_dir(dir)
   local files = H.list_slides(dir)
   if #files == 0 then
-    H.notify(('no Markdown files in %s'):format(vim.fn.fnamemodify(dir, ':~')), 'WARN')
+    H.notify(
+      ('no Markdown files in %s'):format(vim.fn.fnamemodify(dir, ':~')),
+      'WARN'
+    )
     return false
   end
 
@@ -246,7 +256,12 @@ end
 HueyPresentation.get_state = function()
   if not H.state.dir then return nil end
   local state = H.state
-  return { dir = state.dir, files = vim.deepcopy(state.files), index = state.index, meta = vim.deepcopy(state.meta) }
+  return {
+    dir = state.dir,
+    files = vim.deepcopy(state.files),
+    index = state.index,
+    meta = vim.deepcopy(state.meta),
+  }
 end
 
 -- Helper data ================================================================
@@ -258,13 +273,22 @@ H.state = { dir = nil, files = {}, index = 1, meta = {}, buf = nil, win = nil }
 
 H.ns = vim.api.nvim_create_namespace('HueyPresentation')
 
-H.booleans = { ['true'] = true, yes = true, on = true, ['false'] = false, no = false, off = false }
+H.booleans = {
+  ['true'] = true,
+  yes = true,
+  on = true,
+  ['false'] = false,
+  no = false,
+  off = false,
+}
 
 -- Helper functionality =======================================================
 
 H.get_config = function() return HueyPresentation.config end
 
-H.notify = function(msg, level) vim.notify('presentation: ' .. msg, vim.log.levels[level]) end
+H.notify = function(msg, level)
+  vim.notify('presentation: ' .. msg, vim.log.levels[level])
+end
 
 --- Absolute path of the folder to present.
 ---@param dir string|nil
@@ -282,7 +306,9 @@ H.list_slides = function(dir)
   local out = {}
   for name, kind in vim.fs.dir(dir) do
     local is_file = kind == 'file' or kind == 'link'
-    if is_file and name:lower():find('%.md$') then out[#out + 1] = vim.fs.joinpath(dir, name) end
+    if is_file and name:lower():find('%.md$') then
+      out[#out + 1] = vim.fs.joinpath(dir, name)
+    end
   end
   table.sort(out)
   return out
@@ -334,7 +360,8 @@ end
 H.win_config = function()
   local window = H.get_config().window
   local lines = vim.o.lines - vim.o.cmdheight
-  local width, height = H.size(window.width, vim.o.columns), H.size(window.height, lines)
+  local width, height =
+    H.size(window.width, vim.o.columns), H.size(window.height, lines)
   return {
     relative = 'editor',
     width = width,
@@ -353,7 +380,9 @@ end
 H.border = function()
   local border = H.get_config().window.border
   if border then return border end
-  if vim.o.winborder ~= '' and vim.o.winborder ~= 'none' then return vim.o.winborder end
+  if vim.o.winborder ~= '' and vim.o.winborder ~= 'none' then
+    return vim.o.winborder
+  end
   return 'single'
 end
 
@@ -418,7 +447,10 @@ H.layout = function()
   vim.api.nvim_buf_clear_namespace(state.buf, H.ns, 0, -1)
   local win = state.win
   if not H.is_centered() then
-    return vim.api.nvim_win_call(win, function() vim.fn.winrestview({ topline = 1, topfill = 0 }) end)
+    return vim.api.nvim_win_call(
+      win,
+      function() vim.fn.winrestview({ topline = 1, topfill = 0 }) end
+    )
   end
 
   local width = vim.api.nvim_win_get_width(win)
@@ -462,9 +494,18 @@ H.layout = function()
     for _ = 1, fill do
       virt_lines[#virt_lines + 1] = { { '' } }
     end
-    vim.api.nvim_buf_set_extmark(state.buf, H.ns, 0, 0, { virt_lines = virt_lines, virt_lines_above = true })
+    vim.api.nvim_buf_set_extmark(
+      state.buf,
+      H.ns,
+      0,
+      0,
+      { virt_lines = virt_lines, virt_lines_above = true }
+    )
   end
-  vim.api.nvim_win_call(win, function() vim.fn.winrestview({ topline = 1, topfill = math.max(fill, 0) }) end)
+  vim.api.nvim_win_call(
+    win,
+    function() vim.fn.winrestview({ topline = 1, topfill = math.max(fill, 0) }) end
+  )
 end
 
 --- Reads the current slide from disk into the buffer and titles the window.

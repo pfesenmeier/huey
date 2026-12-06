@@ -10,14 +10,17 @@ local new_set = MiniTest.new_set
 local T = new_set({
   hooks = {
     pre_case = function()
-      if vim.fn.has('win32') == 1 then MiniTest.skip('nvim-run is started through a shebang') end
+      if vim.fn.has('win32') == 1 then
+        MiniTest.skip('nvim-run is started through a shebang')
+      end
       child.setup()
     end,
     post_once = child.stop,
   },
 })
 
-local nvim_run = vim.fs.normalize(vim.fn.fnamemodify('claude/skills/nvim-run/nvim-run', ':p'))
+local nvim_run =
+  vim.fs.normalize(vim.fn.fnamemodify('claude/skills/nvim-run/nvim-run', ':p'))
 
 --- Writes `body` to a temp shell script and returns its path, so commands
 --- never need quoting through several layers.
@@ -84,11 +87,20 @@ local run_buf = function() return child.lua_get('vim.b[_G.claude].nvim_run_buf')
 --- @return string done file written once the client has exited
 local start_held = function(split, exit_code)
   local started, go, done = vim.fn.tempname(), vim.fn.tempname(), vim.fn.tempname()
-  start_claude(('%q sh %q; : > %q; sleep 30'):format(
-    nvim_run,
-    script(('echo start; : > %q; until [ -e %q ]; do sleep 0.1; done; exit %d'):format(started, go, exit_code or 0)),
-    done
-  ), split)
+  start_claude(
+    ('%q sh %q; : > %q; sleep 30'):format(
+      nvim_run,
+      script(
+        ('echo start; : > %q; until [ -e %q ]; do sleep 0.1; done; exit %d'):format(
+          started,
+          go,
+          exit_code or 0
+        )
+      ),
+      done
+    ),
+    split
+  )
   wait_file(started)
   eq(child.wait_for('vim.b[_G.claude].nvim_run_buf ~= nil'), true)
   return function() vim.fn.writefile({}, go) end, done
@@ -119,7 +131,9 @@ T['keeps a finished run shown in a window until it is left'] = function()
   release()
   wait_file(done)
   eq(child.api.nvim_buf_is_valid(buf), true)
-  child.lua('vim.api.nvim_win_set_buf(_G.other_win, vim.api.nvim_create_buf(false, true))')
+  child.lua(
+    'vim.api.nvim_win_set_buf(_G.other_win, vim.api.nvim_create_buf(false, true))'
+  )
   eq(child.api.nvim_buf_is_valid(buf), false)
 end
 
@@ -146,13 +160,15 @@ T['runs in the caller cwd with pagers off'] = function()
   local dir = helpers.new_temp_dir()
   local out = vim.fn.tempname()
   local code = vim.fn.tempname()
-  start_claude(('cd %q; %q sh %q > %q 2>&1; echo $? > %q; sleep 30'):format(
-    dir,
-    nvim_run,
-    script('pwd; echo "pager=$PAGER git=$GIT_PAGER"'),
-    out,
-    code
-  ))
+  start_claude(
+    ('cd %q; %q sh %q > %q 2>&1; echo $? > %q; sleep 30'):format(
+      dir,
+      nvim_run,
+      script('pwd; echo "pager=$PAGER git=$GIT_PAGER"'),
+      out,
+      code
+    )
+  )
   wait_file(code)
   child.wait_for(('#vim.fn.readfile(%q) > 0'):format(code))
   local lines = vim.fn.readfile(out)
@@ -167,7 +183,12 @@ T['reports the outcome to HueyTerm'] = function()
   child.lua('vim.api.nvim_win_set_buf(_G.other_win, vim.b[_G.claude].nvim_run_buf)')
   release()
   wait_file(done)
-  eq(child.wait_for([[(HueyTerm.get_status(vim.b[_G.claude].nvim_run_buf) or {}).state == "error"]]), true)
+  eq(
+    child.wait_for(
+      [[(HueyTerm.get_status(vim.b[_G.claude].nvim_run_buf) or {}).state == "error"]]
+    ),
+    true
+  )
   local status = child.lua_get('HueyTerm.get_status(vim.b[_G.claude].nvim_run_buf)')
   eq(status.app, 'nvim-run')
   eq(status.msg, 'exit 4')
@@ -175,10 +196,18 @@ end
 
 T['keeps a window showing the run scrolled to the end'] = function()
   local started, release = vim.fn.tempname(), vim.fn.tempname()
-  start_claude(('%q sh %q; sleep 30'):format(
-    nvim_run,
-    script(('echo start; : > %q; until [ -e %q ]; do sleep 0.1; done; seq 1 200'):format(started, release))
-  ), 'rightbelow vnew')
+  start_claude(
+    ('%q sh %q; sleep 30'):format(
+      nvim_run,
+      script(
+        ('echo start; : > %q; until [ -e %q ]; do sleep 0.1; done; seq 1 200'):format(
+          started,
+          release
+        )
+      )
+    ),
+    'rightbelow vnew'
+  )
   wait_file(started)
   child.lua('vim.api.nvim_win_set_buf(_G.other_win, vim.b[_G.claude].nvim_run_buf)')
   vim.fn.writefile({}, release)
@@ -187,13 +216,18 @@ end
 
 T['a window showing the previous run switches to the new one'] = function()
   local started, go, done2 = vim.fn.tempname(), vim.fn.tempname(), vim.fn.tempname()
-  start_claude(('%q sh %q; %q sh %q; : > %q; sleep 30'):format(
-    nvim_run,
-    script(('echo one; : > %q; until [ -e %q ]; do sleep 0.1; done'):format(started, go)),
-    nvim_run,
-    script('echo two; sleep 1'),
-    done2
-  ), 'rightbelow vnew')
+  start_claude(
+    ('%q sh %q; %q sh %q; : > %q; sleep 30'):format(
+      nvim_run,
+      script(
+        ('echo one; : > %q; until [ -e %q ]; do sleep 0.1; done'):format(started, go)
+      ),
+      nvim_run,
+      script('echo two; sleep 1'),
+      done2
+    ),
+    'rightbelow vnew'
+  )
   wait_file(started)
   local first = run_buf()
   child.lua('vim.api.nvim_win_set_buf(_G.other_win, vim.b[_G.claude].nvim_run_buf)')
@@ -207,66 +241,97 @@ end
 
 T['keeps a run that is still going'] = function()
   local started, done = vim.fn.tempname(), vim.fn.tempname()
-  start_claude(('%q sleep 60 & sleep 0.5; : > %q; %q sh %q; : > %q; sleep 30'):format(
-    nvim_run,
-    started,
-    nvim_run,
-    script('echo two'),
-    done
-  ))
+  start_claude(
+    ('%q sleep 60 & sleep 0.5; : > %q; %q sh %q; : > %q; sleep 30'):format(
+      nvim_run,
+      started,
+      nvim_run,
+      script('echo two'),
+      done
+    )
+  )
   wait_file(done)
   local bufs = child.lua_get([[vim.tbl_filter(function(b)
     return vim.b[b].nvim_run ~= nil
   end, vim.api.nvim_list_bufs())]])
   -- the finished run is closed, the one still going is kept
   eq(#bufs, 1)
-  eq(child.fn.jobwait({ child.lua_get('vim.b[...].terminal_job_id', { bufs[1] }) }, 0)[1], -1)
+  eq(
+    child.fn.jobwait({ child.lua_get('vim.b[...].terminal_job_id', { bufs[1] }) }, 0)[1],
+    -1
+  )
 end
 
-T['stops the job when the client goes away'] = new_set({ parametrize = { { 'TERM' }, { 'KILL' } } }, {
-  test = function(signal)
-    local pidfile = vim.fn.tempname()
-    start_claude(('%q sleep 60 & echo $! > %q.tmp; mv %q.tmp %q; wait; sleep 30'):format(
-      nvim_run,
-      pidfile,
-      pidfile,
-      pidfile
-    ))
-    wait_file(pidfile)
-    eq(child.wait_for('vim.b[_G.claude].nvim_run_buf ~= nil'), true)
-    local job = child.lua_get('vim.b[vim.b[_G.claude].nvim_run_buf].terminal_job_id')
-    eq(child.fn.jobwait({ job }, 0)[1], -1)
+T['stops the job when the client goes away'] = new_set(
+  { parametrize = { { 'TERM' }, { 'KILL' } } },
+  {
+    test = function(signal)
+      local pidfile = vim.fn.tempname()
+      start_claude(
+        ('%q sleep 60 & echo $! > %q.tmp; mv %q.tmp %q; wait; sleep 30'):format(
+          nvim_run,
+          pidfile,
+          pidfile,
+          pidfile
+        )
+      )
+      wait_file(pidfile)
+      eq(child.wait_for('vim.b[_G.claude].nvim_run_buf ~= nil'), true)
+      local job =
+        child.lua_get('vim.b[vim.b[_G.claude].nvim_run_buf].terminal_job_id')
+      eq(child.fn.jobwait({ job }, 0)[1], -1)
 
-    vim.uv.kill(tonumber(vim.fn.readfile(pidfile)[1]), 'sig' .. signal:lower())
-    -- SIGKILL leaves it to the watchdog, which checks every second
-    eq(child.wait_for(('vim.fn.jobwait({ %d }, 0)[1] ~= -1'):format(job), 5000), true)
-  end,
-})
+      vim.uv.kill(tonumber(vim.fn.readfile(pidfile)[1]), 'sig' .. signal:lower())
+      -- SIGKILL leaves it to the watchdog, which checks every second
+      eq(
+        child.wait_for(('vim.fn.jobwait({ %d }, 0)[1] ~= -1'):format(job), 5000),
+        true
+      )
+    end,
+  }
+)
 
 T['runs the command itself outside nvim'] = function()
-  local res = vim.system({ nvim_run, 'sh', '-c', 'echo direct; exit 5' }, { env = { NVIM = '' }, text = true }):wait()
+  local res = vim
+    .system(
+      { nvim_run, 'sh', '-c', 'echo direct; exit 5' },
+      { env = { NVIM = '' }, text = true }
+    )
+    :wait()
   eq(res.code, 5)
   eq(res.stdout, 'direct\n')
 end
 
 T['runs the command itself when it is not in a terminal of that nvim'] = function()
   local server = child.lua_get('vim.v.servername')
-  local res = vim.system({ nvim_run, 'sh', '-c', 'echo direct' }, { env = { NVIM = server }, text = true }):wait()
+  local res = vim
+    .system(
+      { nvim_run, 'sh', '-c', 'echo direct' },
+      { env = { NVIM = server }, text = true }
+    )
+    :wait()
   eq(res.code, 0)
   eq(res.stdout, 'direct\n')
-  eq(child.lua_get('#vim.tbl_filter(function(b) return vim.b[b].nvim_run ~= nil end, vim.api.nvim_list_bufs())'), 0)
+  eq(
+    child.lua_get(
+      '#vim.tbl_filter(function(b) return vim.b[b].nvim_run ~= nil end, vim.api.nvim_list_bufs())'
+    ),
+    0
+  )
 end
 
 T['fails clearly on a missing command'] = function()
   local code = vim.fn.tempname()
   local err = vim.fn.tempname()
-  start_claude(('%q no-such-command 2> %q; echo $? > %q.tmp; mv %q.tmp %q; sleep 30'):format(
-    nvim_run,
-    err,
-    code,
-    code,
-    code
-  ))
+  start_claude(
+    ('%q no-such-command 2> %q; echo $? > %q.tmp; mv %q.tmp %q; sleep 30'):format(
+      nvim_run,
+      err,
+      code,
+      code,
+      code
+    )
+  )
   wait_file(code)
   eq(tonumber(vim.fn.readfile(code)[1]), 127)
   eq(vim.fn.readfile(err)[1]:find('nvim-run: ', 1, true) == 1, true)

@@ -251,7 +251,8 @@ end
 
 --- Project names in the store at `root`.
 local stored_names = function(root)
-  local list = vim.json.decode(table.concat(vim.fn.readfile(root .. '/projects.json'), '\n'))
+  local list =
+    vim.json.decode(table.concat(vim.fn.readfile(root .. '/projects.json'), '\n'))
   return vim.tbl_map(function(p) return p.name end, list)
 end
 
@@ -281,7 +282,10 @@ T['projects']['= keeps the current project'] = function()
   press('dd=')
   eq(stored_names(root), project_names)
   eq(child.lua_get('#_G.prompts'), 0)
-  eq(child.lua_get('_G.notes'), { "explorer: can't remove the current project; kept beta" })
+  eq(
+    child.lua_get('_G.notes'),
+    { "explorer: can't remove the current project; kept beta" }
+  )
 end
 
 T['projects']['= removes nothing when declined'] = function()
@@ -300,10 +304,9 @@ T['projects']['= ignores a new line'] = function()
   eq(stored_names(root), project_names)
   eq(child.lua_get('#_G.prompts'), 0)
   eq(child.get_lines(), project_names)
-  eq(
-    child.lua_get('_G.notes'),
-    { 'explorer: adding projects is not supported, use :HueyProjectAdd; ignored new' }
-  )
+  eq(child.lua_get('_G.notes'), {
+    'explorer: adding projects is not supported, use :HueyProjectAdd; ignored new',
+  })
 end
 
 T['projects']['<CR> on an edited line does nothing'] = function()
@@ -420,7 +423,14 @@ end
 T['workspaces']['= keeps the current workspace'] = function()
   local root, repo = setup_jj()
   vim.fn.mkdir(root .. '/workspaces/beta', 'p')
-  helpers.jj(repo, 'workspace', 'add', '--name', 'aaa', root .. '/workspaces/beta/aaa')
+  helpers.jj(
+    repo,
+    'workspace',
+    'add',
+    '--name',
+    'aaa',
+    root .. '/workspaces/beta/aaa'
+  )
   child.fn.chdir(root .. '/workspaces/beta/aaa')
   -- opens on beta, the current project
   open()
@@ -466,7 +476,9 @@ T['workspaces']['= rejects a name that is not a folder name'] = function()
   press('o.hidden<Esc>=')
   eq(jj_workspaces(repo), { 'default' })
   eq(child.get_lines(), { 'default' })
-  eq(child.lua_get('_G.notes'), { "projects: '.hidden' is not a valid workspace name: use a name with no '/' that doesn't start with '.' and isn't 'default'" })
+  eq(child.lua_get('_G.notes'), {
+    "projects: '.hidden' is not a valid workspace name: use a name with no '/' that doesn't start with '.' and isn't 'default'",
+  })
 end
 
 T['workspaces']['lists other workspaces after the default one'] = function()
@@ -600,8 +612,20 @@ local setup_agents = function(agents, answer)
   return root, repo
 end
 
-local working = { bufnr = 7, icon = '∿', state = 'working', text = 'Fixing the bug', prompt = 'fix the bug' }
-local idle = { bufnr = 9, icon = '·', state = 'idle', text = 'review the diff', prompt = 'review the diff' }
+local working = {
+  bufnr = 7,
+  icon = '∿',
+  state = 'working',
+  text = 'Fixing the bug',
+  prompt = 'fix the bug',
+}
+local idle = {
+  bufnr = 9,
+  icon = '·',
+  state = 'idle',
+  text = 'review the diff',
+  prompt = 'review the diff',
+}
 
 --- Opens the agent pane of beta's default workspace.
 local open_beta_agents = function()
@@ -848,8 +872,21 @@ T['agents']['blocked reasons and prompts line up in columns'] = function()
   setup_agents({
     beta = {
       working,
-      { bufnr = 3, icon = '⏸', state = 'blocked', msg = 'run rm?', text = 'needs input', prompt = 'ask me' },
-      { bufnr = 11, icon = '∿', state = 'working', text = 'Hi', prompt = 'say hi' },
+      {
+        bufnr = 3,
+        icon = '⏸',
+        state = 'blocked',
+        msg = 'run rm?',
+        text = 'needs input',
+        prompt = 'ask me',
+      },
+      {
+        bufnr = 11,
+        icon = '∿',
+        state = 'working',
+        text = 'Hi',
+        prompt = 'say hi',
+      },
     },
   })
   open_beta_agents()
@@ -878,10 +915,14 @@ T['agents']['= starts an agent for a new line'] = function()
   eq(child.lua_get('_G.added'), { { 'beta', 'add tests' } })
   eq(child.get_lines(), { 'Fixing the bug', 'add tests' })
   eq(
-    child.lua_get('_G.prompts[1]'):find('Synchronize agents of beta?', 1, true) ~= nil,
+    child.lua_get('_G.prompts[1]'):find('Synchronize agents of beta?', 1, true)
+      ~= nil,
     true
   )
-  eq(child.lua_get('_G.prompts[1]'):find('CREATE │ add tests', 1, true) ~= nil, true)
+  eq(
+    child.lua_get('_G.prompts[1]'):find('CREATE │ add tests', 1, true) ~= nil,
+    true
+  )
 end
 
 T['agents']['= starts an agent in a workspace that is not default'] = function()
@@ -909,7 +950,10 @@ T['agents']['= stops an agent whose line was deleted'] = function()
   press('dd=')
   eq(child.lua_get('_G.removed'), { { 'beta', 7 } })
   eq(child.get_lines(), { 'review the diff' })
-  eq(child.lua_get('_G.prompts[1]'):find('DELETE │ Fixing the bug', 1, true) ~= nil, true)
+  eq(
+    child.lua_get('_G.prompts[1]'):find('DELETE │ Fixing the bug', 1, true) ~= nil,
+    true
+  )
 end
 
 T['agents']['a deleted line takes its marks with it'] = function()
@@ -988,11 +1032,21 @@ end
 
 T['tab'] = new_set()
 
-local other = { bufnr = 3, icon = '⏸', state = 'blocked', text = 'needs input', prompt = 'needs input' }
+local other = {
+  bufnr = 3,
+  icon = '⏸',
+  state = 'blocked',
+  text = 'needs input',
+  prompt = 'needs input',
+}
 local elsewhere = { bufnr = 4, icon = '∿', state = 'working', text = 'in alpha' }
 
 T['tab']['in the projects pane lists the agents of every project'] = function()
-  setup_agents({ alpha = { elsewhere }, beta = { working }, ['beta/aaa'] = { other } })
+  setup_agents({
+    alpha = { elsewhere },
+    beta = { working },
+    ['beta/aaa'] = { other },
+  })
   open()
   local left = child.api.nvim_win_get_config(0)
   press('<Tab>')
@@ -1032,7 +1086,11 @@ T['tab']['again swaps back to the projects pane'] = function()
 end
 
 T['tab']['in the workspace pane lists the agents of the project'] = function()
-  setup_agents({ alpha = { elsewhere }, beta = { working }, ['beta/aaa'] = { other } })
+  setup_agents({
+    alpha = { elsewhere },
+    beta = { working },
+    ['beta/aaa'] = { other },
+  })
   open_beta()
   press('<Tab>')
   eq(child.api.nvim_buf_get_name(0), 'huey://agents/beta/*')
@@ -1102,7 +1160,9 @@ T['tab']['= stops an agent in its own workspace'] = function()
   eq(child.lua_get('_G.removed'), { { 'beta/aaa', 3 } })
   eq(child.get_lines(), { 'Fixing the bug' })
   eq(
-    child.lua_get('_G.prompts[1]'):find('DELETE │ needs input  (beta/aaa)', 1, true) ~= nil,
+    child
+      .lua_get('_G.prompts[1]')
+      :find('DELETE │ needs input  (beta/aaa)', 1, true) ~= nil,
     true
   )
 end
@@ -1114,10 +1174,9 @@ T['tab']['= starts no agent for a new line'] = function()
   eq(child.lua_get('_G.added'), {})
   eq(child.lua_get('#_G.prompts'), 0)
   eq(child.get_lines(), { 'Fixing the bug' })
-  eq(
-    child.lua_get('_G.notes'),
-    { 'explorer: agents start in one workspace, open its agents with l; ignored fix it' }
-  )
+  eq(child.lua_get('_G.notes'), {
+    'explorer: agents start in one workspace, open its agents with l; ignored fix it',
+  })
 end
 
 T['tab']['h goes back to the pane it opened from'] = function()
@@ -1165,7 +1224,14 @@ T['open_workspaces()'] = new_set()
 T['open_workspaces()']['opens on the current workspace'] = function()
   local root, repo = setup_jj()
   vim.fn.mkdir(root .. '/workspaces/beta', 'p')
-  helpers.jj(repo, 'workspace', 'add', '--name', 'aaa', root .. '/workspaces/beta/aaa')
+  helpers.jj(
+    repo,
+    'workspace',
+    'add',
+    '--name',
+    'aaa',
+    root .. '/workspaces/beta/aaa'
+  )
   child.fn.chdir(root .. '/workspaces/beta/aaa')
   child.lua('_G.explorer.open_workspaces()')
   eq(child.api.nvim_buf_get_name(0), 'huey://workspaces/beta')
@@ -1179,7 +1245,9 @@ T['open_workspaces()']['does nothing outside a project'] = function()
   setup_jj()
   child.lua('_G.explorer.open_workspaces()')
   eq(#child.api.nvim_list_wins(), 1)
-  eq(child.lua_get('_G.notes'), { 'explorer: not in a project: start nvim in a project folder, or add this one with :HueyProjectAdd' })
+  eq(child.lua_get('_G.notes'), {
+    'explorer: not in a project: start nvim in a project folder, or add this one with :HueyProjectAdd',
+  })
 end
 
 T['open_workspaces()']['reopens an open explorer'] = function()
@@ -1235,11 +1303,19 @@ end
 local refresh = function() child.lua('_G.explorer.H.refresh()') end
 
 T['status']['projects count their agents by state, most urgent first'] = function()
-  setup_agents({ alpha = { elsewhere }, beta = { working, idle }, ['beta/aaa'] = { other } })
+  setup_agents({
+    alpha = { elsewhere },
+    beta = { working, idle },
+    ['beta/aaa'] = { other },
+  })
   open()
   eq(tallies(), {
     { { '∿1', 'DiagnosticInfo' } },
-    { { '⏸1', 'DiagnosticWarn' }, { '∿1', 'DiagnosticInfo' }, { '·1', 'Comment' } },
+    {
+      { '⏸1', 'DiagnosticWarn' },
+      { '∿1', 'DiagnosticInfo' },
+      { '·1', 'Comment' },
+    },
     {},
   })
 end
@@ -1254,7 +1330,11 @@ local glyph_chunks = function()
 end
 
 T['status']['projects show the state of their most urgent agent'] = function()
-  setup_agents({ alpha = { elsewhere }, beta = { working, idle }, ['beta/aaa'] = { other } })
+  setup_agents({
+    alpha = { elsewhere },
+    beta = { working, idle },
+    ['beta/aaa'] = { other },
+  })
   open()
   eq(glyph_chunks(), {
     { '∿ ', 'DiagnosticInfo' },
@@ -1264,7 +1344,11 @@ T['status']['projects show the state of their most urgent agent'] = function()
 end
 
 T['status']['project tallies and paths line up in columns'] = function()
-  setup_agents({ alpha = { elsewhere }, beta = { working, idle }, ['beta/aaa'] = { other } })
+  setup_agents({
+    alpha = { elsewhere },
+    beta = { working, idle },
+    ['beta/aaa'] = { other },
+  })
   open()
   -- beta is shorter than alpha and gamma, and only beta has a blocked agent
   local working_cols = screen_cols({ '∿1', '∿1' })
@@ -1341,7 +1425,9 @@ end
 T['workspace with agent'] = new_set()
 
 --- True when the last confirm prompt lists `text`.
-local prompted = function(text) return child.lua_get('_G.prompts[#_G.prompts]'):find(text, 1, true) ~= nil end
+local prompted = function(text)
+  return child.lua_get('_G.prompts[#_G.prompts]'):find(text, 1, true) ~= nil
+end
 
 T['workspace with agent']['= creates the workspace and starts an agent in it'] = function()
   local root, repo = setup_agents()
@@ -1367,7 +1453,10 @@ T['workspace with agent']['= keeps every later / in the prompt'] = function()
   open_beta()
   press('ofeature/ /simplify lua/a.lua then /review <Esc>=')
   eq(jj_workspaces(repo), { 'default', 'feature' })
-  eq(child.lua_get('_G.added'), { { 'beta/feature', '/simplify lua/a.lua then /review' } })
+  eq(
+    child.lua_get('_G.added'),
+    { { 'beta/feature', '/simplify lua/a.lua then /review' } }
+  )
 end
 
 T['workspace with agent']['= with nothing after the / only creates the workspace'] = function()
@@ -1393,7 +1482,10 @@ T['workspace with agent']['= creates a workspace once for several agents'] = fun
   open_beta()
   press('ofeature/one<CR>feature/two<CR>feature<Esc>=')
   eq(jj_workspaces(repo), { 'default', 'feature' })
-  eq(child.lua_get('_G.added'), { { 'beta/feature', 'one' }, { 'beta/feature', 'two' } })
+  eq(
+    child.lua_get('_G.added'),
+    { { 'beta/feature', 'one' }, { 'beta/feature', 'two' } }
+  )
 end
 
 T['workspace with agent']['= creates and starts nothing when declined'] = function()
@@ -1412,7 +1504,9 @@ T['workspace with agent']['= starts no agent when the workspace is not created']
   press('o.hidden/fix it<Esc>=')
   eq(jj_workspaces(repo), { 'default' })
   eq(child.lua_get('_G.added'), {})
-  eq(child.lua_get('_G.notes'), { "projects: '.hidden' is not a valid workspace name: use a name with no '/' that doesn't start with '.' and isn't 'default'" })
+  eq(child.lua_get('_G.notes'), {
+    "projects: '.hidden' is not a valid workspace name: use a name with no '/' that doesn't start with '.' and isn't 'default'",
+  })
 end
 
 T['workspace with agent']['the new agents count on the workspace line'] = function()
@@ -1421,10 +1515,18 @@ T['workspace with agent']['the new agents count on the workspace line'] = functi
   press('ofeature/fix it<Esc>=')
   -- default, then feature with one idle agent
   eq(child.lua_get('_G.agents["beta/feature"][1].prompt'), 'fix it')
-  local tally = child.lua_get([[vim.tbl_map(function(m)
+  local tally = child.lua_get(
+    [[vim.tbl_map(function(m)
     return m[4].virt_text and m[4].virt_text[1][1]
-  end, vim.api.nvim_buf_get_extmarks(0, -1, { 1, 0 }, { 1, -1 }, { details = true }))]])
-  eq(vim.tbl_contains(tally, '  ' .. child.lua_get([[require('huey.status').icon('idle')]]) .. '1'), true)
+  end, vim.api.nvim_buf_get_extmarks(0, -1, { 1, 0 }, { 1, -1 }, { details = true }))]]
+  )
+  eq(
+    vim.tbl_contains(
+      tally,
+      '  ' .. child.lua_get([[require('huey.status').icon('idle')]]) .. '1'
+    ),
+    true
+  )
 end
 
 T['edits across panes'] = new_set()
@@ -1518,7 +1620,11 @@ T['edits across panes']['= in the workspace pane stops an agent deleted in its p
   eq(child.api.nvim_buf_get_name(0), 'huey://workspaces/beta')
   press('=')
   eq(child.lua_get('_G.removed'), { { 'beta', 7 } })
-  eq(child.lua_get('_G.prompts[1]'):find('Synchronize agents of beta?', 1, true) ~= nil, true)
+  eq(
+    child.lua_get('_G.prompts[1]'):find('Synchronize agents of beta?', 1, true)
+      ~= nil,
+    true
+  )
 end
 
 T['split_workspace_line()'] = new_set()
@@ -1541,7 +1647,8 @@ T['statusline()'] = new_set()
 T['statusline()']['shows an icon and the agent count, nothing when there are none'] = function()
   setup_agents({})
   -- the fetch is async, so wait for its answer to come back
-  local fetch = 'H.status_fetch(); vim.wait(1000, function() return not H.status_fetching end)'
+  local fetch =
+    'H.status_fetch(); vim.wait(1000, function() return not H.status_fetching end)'
   child.lua('local H = _G.explorer.H; ' .. fetch)
   eq(child.lua_get('_G.explorer.statusline()'), '')
   child.lua('_G.agents = { alpha = { ... } }', { working, idle })

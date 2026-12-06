@@ -148,7 +148,9 @@ HueyAgents.servers = function()
   if spec then return spec() end
   local projects = rawget(_G, 'HueyProjects')
   if projects then return projects.servers() end
-  return { { addr = vim.v.servername, label = vim.fn.fnamemodify(vim.fn.getcwd(), ':~') } }
+  return {
+    { addr = vim.v.servername, label = vim.fn.fnamemodify(vim.fn.getcwd(), ':~') },
+  }
 end
 
 --- Agents in every server of |HueyAgents.servers()|, in that order. Every
@@ -203,7 +205,9 @@ HueyAgents.add = function(addr, prompt)
   local cmd, err = H.agent_cmd(prompt)
   if not cmd then return H.notify(err, 'ERROR') end
   local buf = rpc.run(addr, H.code_start, { cmd, prompt })
-  if not buf then H.notify(('failed to start an agent in %s'):format(addr or 'this nvim'), 'ERROR') end
+  if not buf then
+    H.notify(('failed to start an agent in %s'):format(addr or 'this nvim'), 'ERROR')
+  end
   return buf
 end
 
@@ -212,7 +216,12 @@ end
 ---@return boolean? true when the terminal is gone
 HueyAgents.remove = function(agent)
   local ok = rpc.run(agent.server.addr, H.code_remove, { agent.bufnr })
-  if not ok then H.notify(('failed to stop an agent in %s'):format(H.label(agent.server)), 'ERROR') end
+  if not ok then
+    H.notify(
+      ('failed to stop an agent in %s'):format(H.label(agent.server)),
+      'ERROR'
+    )
+  end
   return ok
 end
 
@@ -294,7 +303,9 @@ H.agent_cmd = function(prompt)
   if type(spec) == 'function' then
     local ok, cmd = pcall(spec, prompt)
     if not ok then return nil, 'agent_cmd failed: ' .. cmd end
-    if type(cmd) ~= 'table' or #cmd == 0 then return nil, 'agent_cmd returned no command' end
+    if type(cmd) ~= 'table' or #cmd == 0 then
+      return nil, 'agent_cmd returned no command'
+    end
     return cmd
   end
   if type(spec) ~= 'table' or #spec == 0 then
@@ -309,7 +320,9 @@ end
 -- the status icon. A title that is only the program's name says nothing.
 H.summary = function(b)
   local status = b.status or {}
-  if status.title and vim.trim(status.title) ~= '' then return vim.trim(status.title) end
+  if status.title and vim.trim(status.title) ~= '' then
+    return vim.trim(status.title)
+  end
   local title = b.title
   if not title or title:match('^term://') then return nil end
   title = vim.trim((title:gsub('^[\128-\255]+%s+', '')))
@@ -343,6 +356,8 @@ end
 
 H.label = function(server) return server.label or server.addr end
 
-H.notify = function(msg, level) vim.notify('agents: ' .. msg, vim.log.levels[level or 'INFO']) end
+H.notify = function(msg, level)
+  vim.notify('agents: ' .. msg, vim.log.levels[level or 'INFO'])
+end
 
 return HueyAgents

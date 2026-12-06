@@ -53,7 +53,12 @@ H.focus_buf = function(own)
   end
   local best
   for _, info in ipairs(fn.getbufinfo({ buflisted = 1 })) do
-    if vim.bo[info.bufnr].buftype == '' and (not best or info.lastused > best.lastused) then best = info end
+    if
+      vim.bo[info.bufnr].buftype == ''
+      and (not best or info.lastused > best.lastused)
+    then
+      best = info
+    end
   end
   return best and best.bufnr, win
 end
@@ -69,7 +74,11 @@ end
 
 H.selection_text = function(buf, sel)
   local mode = sel.mode ~= '' and sel.mode or 'v'
-  return fn.getregion({ buf, sel[1], sel[2], 0 }, { buf, sel[3], sel[4], 0 }, { type = mode })
+  return fn.getregion(
+    { buf, sel[1], sel[2], 0 },
+    { buf, sel[3], sel[4], 0 },
+    { type = mode }
+  )
 end
 
 H.mode_name = { v = 'charwise', V = 'linewise', ['\22'] = 'blockwise' }
@@ -91,7 +100,9 @@ H.win_line = function(win, tags)
   local info = fn.getwininfo(win)[1]
   local flags = {}
   if vim.bo[buf].modified then table.insert(flags, 'modified') end
-  if api.nvim_win_get_config(win).relative ~= '' then table.insert(flags, 'float') end
+  if api.nvim_win_get_config(win).relative ~= '' then
+    table.insert(flags, 'float')
+  end
   for _, t in ipairs(tags) do
     table.insert(flags, t)
   end
@@ -123,36 +134,45 @@ H.summary = function(pids)
 
   add('')
   if buf then
-    local cur = win and api.nvim_win_get_cursor(win) or api.nvim_buf_get_mark(buf, '"')
-    add(('focus: buf %d  %s (%s)  line %d of %d%s'):format(
-      buf,
-      H.name(buf),
-      vim.bo[buf].filetype,
-      cur[1],
-      api.nvim_buf_line_count(buf),
-      vim.bo[buf].modified and '  [modified, unsaved]' or ''
-    ))
-    if not win then add('  (not shown in a window; picked as the most recently used buffer)') end
+    local cur = win and api.nvim_win_get_cursor(win)
+      or api.nvim_buf_get_mark(buf, '"')
+    add(
+      ('focus: buf %d  %s (%s)  line %d of %d%s'):format(
+        buf,
+        H.name(buf),
+        vim.bo[buf].filetype,
+        cur[1],
+        api.nvim_buf_line_count(buf),
+        vim.bo[buf].modified and '  [modified, unsaved]' or ''
+      )
+    )
+    if not win then
+      add('  (not shown in a window; picked as the most recently used buffer)')
+    end
     local line = api.nvim_buf_get_lines(buf, cur[1] - 1, cur[1], false)[1]
     if line then add(('  > %d: %s'):format(cur[1], line)) end
 
     local sel = H.selection(buf)
     if sel then
       local lines = H.selection_text(buf, sel)
-      add(('selection (last, %s): %d:%d to %d:%d, %d line(s)  -- `selection` prints it'):format(
-        H.mode_name[sel.mode] or 'charwise',
-        sel[1],
-        sel[2],
-        sel[3],
-        math.min(sel[4], #(lines[#lines] or '') + 1),
-        #lines
-      ))
+      add(
+        ('selection (last, %s): %d:%d to %d:%d, %d line(s)  -- `selection` prints it'):format(
+          H.mode_name[sel.mode] or 'charwise',
+          sel[1],
+          sel[2],
+          sel[3],
+          math.min(sel[4], #(lines[#lines] or '') + 1),
+          #lines
+        )
+      )
     else
       add('selection: none')
     end
 
     local counts = H.diag_counts(buf)
-    if counts ~= '' then add('diagnostics: ' .. counts .. '  -- `diagnostics` lists them') end
+    if counts ~= '' then
+      add('diagnostics: ' .. counts .. '  -- `diagnostics` lists them')
+    end
   else
     add('focus: none (no file window or buffer)')
   end
@@ -193,13 +213,24 @@ H.summary = function(pids)
     if b == own then table.insert(flags, 'this claude') end
     local counts = H.diag_counts(b)
     if counts ~= '' then table.insert(flags, counts) end
-    add(('  %d  %s%s'):format(b, H.name(b), #flags > 0 and ('  [' .. table.concat(flags, ', ') .. ']') or ''))
+    add(
+      ('  %d  %s%s'):format(
+        b,
+        H.name(b),
+        #flags > 0 and ('  [' .. table.concat(flags, ', ') .. ']') or ''
+      )
+    )
   end
 
   local qf = fn.getqflist({ title = 1, size = 1 })
   if qf.size > 0 then
     add('')
-    add(('quickfix: %d item(s) "%s"  -- `quickfix` lists them'):format(qf.size, qf.title))
+    add(
+      ('quickfix: %d item(s) "%s"  -- `quickfix` lists them'):format(
+        qf.size,
+        qf.title
+      )
+    )
   end
 
   return table.concat(out, '\n')
@@ -208,11 +239,15 @@ end
 --- Lines of a buffer as nvim holds them, including unsaved edits.
 H.lines = function(pids, buf, first, last)
   buf = tonumber(buf) or H.focus_buf(H.own_terminal(pids))
-  if not buf or not api.nvim_buf_is_valid(buf) then return 'no such buffer: ' .. tostring(buf) end
+  if not buf or not api.nvim_buf_is_valid(buf) then
+    return 'no such buffer: ' .. tostring(buf)
+  end
   local count = api.nvim_buf_line_count(buf)
   first = math.max(tonumber(first) or 1, 1)
   last = math.min(tonumber(last) or count, count)
-  local out = { ('buf %d  %s  lines %d-%d of %d'):format(buf, H.name(buf), first, last, count) }
+  local out = {
+    ('buf %d  %s  lines %d-%d of %d'):format(buf, H.name(buf), first, last, count),
+  }
   for i, line in ipairs(api.nvim_buf_get_lines(buf, first - 1, last, false)) do
     table.insert(out, ('%6d  %s'):format(first + i - 1, line))
   end
@@ -226,7 +261,14 @@ H.selection_cmd = function(pids)
   local sel = H.selection(buf)
   if not sel then return ('no selection in %s'):format(H.name(buf)) end
   local out = {
-    ('%s  %d:%d to %d:%d  (%s)'):format(H.name(buf), sel[1], sel[2], sel[3], sel[4], H.mode_name[sel.mode] or 'charwise'),
+    ('%s  %d:%d to %d:%d  (%s)'):format(
+      H.name(buf),
+      sel[1],
+      sel[2],
+      sel[3],
+      sel[4],
+      H.mode_name[sel.mode] or 'charwise'
+    ),
   }
   for i, line in ipairs(H.selection_text(buf, sel)) do
     table.insert(out, ('%6d  %s'):format(sel[1] + i - 1, line))
@@ -261,14 +303,17 @@ H.diagnostics = function(_, which)
   end)
   local out = {}
   for _, d in ipairs(items) do
-    table.insert(out, ('%s:%d:%d  %s  %s%s'):format(
-      H.name(d.bufnr),
-      d.lnum + 1,
-      d.col + 1,
-      H.severity[d.severity] or '?',
-      (d.message or ''):gsub('\n', ' '),
-      d.source and ('  (' .. d.source .. ')') or ''
-    ))
+    table.insert(
+      out,
+      ('%s:%d:%d  %s  %s%s'):format(
+        H.name(d.bufnr),
+        d.lnum + 1,
+        d.col + 1,
+        H.severity[d.severity] or '?',
+        (d.message or ''):gsub('\n', ' '),
+        d.source and ('  (' .. d.source .. ')') or ''
+      )
+    )
   end
   return table.concat(out, '\n')
 end
@@ -280,7 +325,10 @@ H.quickfix = function()
   local out = { 'quickfix: ' .. qf.title }
   for _, it in ipairs(qf.items) do
     local name = it.bufnr > 0 and H.name(it.bufnr) or ''
-    table.insert(out, ('%s:%d:%d  %s'):format(name, it.lnum, it.col, vim.trim(it.text)))
+    table.insert(
+      out,
+      ('%s:%d:%d  %s'):format(name, it.lnum, it.col, vim.trim(it.text))
+    )
   end
   return table.concat(out, '\n')
 end
@@ -299,7 +347,9 @@ return function(pids, args)
   local name = args[1] or 'summary'
   local cmd = H.commands[name]
   if not cmd then
-    return ('unknown command %q, expected one of: summary, lines, selection, diagnostics, quickfix'):format(name)
+    return ('unknown command %q, expected one of: summary, lines, selection, diagnostics, quickfix'):format(
+      name
+    )
   end
   local ok, res = pcall(cmd, pids, unpack(args, 2))
   return ok and res or ('error: ' .. tostring(res))

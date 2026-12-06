@@ -40,7 +40,9 @@ end
 local advance = function() child.lua([[vim.fn.chansend(_G.job, '\n')]]) end
 
 T['shows the tabline icon, and clears it on state=clear'] = function()
-  start_term(osc('state=working') .. '; read x; ' .. osc('state=clear') .. '; sleep 30')
+  start_term(
+    osc('state=working') .. '; read x; ' .. osc('state=clear') .. '; sleep 30'
+  )
   wait_icon('∿')
   advance()
   wait_icon(nil)
@@ -92,8 +94,12 @@ T['decodes title and msg'] = function()
   local title = vim.base64.encode('Fix the parser')
   local msg = vim.base64.encode('Run rm -rf build?')
   start_term(
-    osc(('state=blocked:app=claude-code:kind=permission:title=%s:msg=%s'):format(title, msg))
-      .. '; sleep 30'
+    osc(
+      ('state=blocked:app=claude-code:kind=permission:title=%s:msg=%s'):format(
+        title,
+        msg
+      )
+    ) .. '; sleep 30'
   )
   wait_icon('⏸')
   local s = status()
@@ -109,7 +115,10 @@ end
 T['keeps the last title when a record has none'] = function()
   local title = vim.base64.encode('Fix the parser')
   start_term(
-    osc('state=working:title=' .. title) .. '; read x; ' .. osc('state=idle') .. '; sleep 30'
+    osc('state=working:title=' .. title)
+      .. '; read x; '
+      .. osc('state=idle')
+      .. '; sleep 30'
   )
   wait_icon('∿')
   advance()
@@ -118,7 +127,9 @@ T['keeps the last title when a record has none'] = function()
 end
 
 T['ignores sub-records'] = function()
-  start_term(osc('state=blocked:id=sub1') .. '; ' .. osc('state=working') .. '; sleep 30')
+  start_term(
+    osc('state=blocked:id=sub1') .. '; ' .. osc('state=working') .. '; sleep 30'
+  )
   wait_icon('∿')
 end
 
@@ -126,9 +137,16 @@ T['answers the probe'] = function()
   local out = child.lua_get('vim.fn.tempname()')
   -- raw so the reply arrives without waiting for a newline
   start_term(
-    ([[stty raw -echo; printf '\033]7501;?\033\\'; head -c 10 > %s; sleep 30]]):format(out)
+    ([[stty raw -echo; printf '\033]7501;?\033\\'; head -c 10 > %s; sleep 30]]):format(
+      out
+    )
   )
-  eq(child.wait_for(('vim.uv.fs_stat(%q) and vim.uv.fs_stat(%q).size == 10'):format(out, out)), true)
+  eq(
+    child.wait_for(
+      ('vim.uv.fs_stat(%q) and vim.uv.fs_stat(%q).size == 10'):format(out, out)
+    ),
+    true
+  )
   eq(child.lua_get('vim.fn.readblob(...)', { out }), '\27]7501;?\27\\')
 end
 
@@ -143,7 +161,9 @@ T['keeps a status when the buffer is visited'] = function()
 end
 
 T['stays an agent after state=clear'] = function()
-  start_term(osc('state=working') .. '; read x; ' .. osc('state=clear') .. '; sleep 30')
+  start_term(
+    osc('state=working') .. '; read x; ' .. osc('state=clear') .. '; sleep 30'
+  )
   wait_icon('∿')
   advance()
   wait_icon(nil)
@@ -218,7 +238,9 @@ end
 
 T['the outer terminal']['hears done once nothing is still working'] = function()
   record_sent()
-  start_term(osc('state=working') .. '; read x; ' .. osc('state=done') .. '; sleep 30')
+  start_term(
+    osc('state=working') .. '; read x; ' .. osc('state=done') .. '; sleep 30'
+  )
   wait_icon('∿')
   start_other(osc('state=done') .. '; sleep 30', '●')
   advance()
@@ -228,7 +250,9 @@ end
 
 T['the outer terminal']['hears a clear once no terminal has a status'] = function()
   record_sent()
-  start_term(osc('state=working') .. '; read x; ' .. osc('state=clear') .. '; sleep 30')
+  start_term(
+    osc('state=working') .. '; read x; ' .. osc('state=clear') .. '; sleep 30'
+  )
   wait_icon('∿')
   advance()
   wait_icon(nil)
@@ -240,12 +264,19 @@ T['the outer terminal']['hears the title and why it is blocked'] = function()
   local title = vim.base64.encode('Fix the parser')
   local msg = vim.base64.encode('Run rm?')
   start_term(
-    osc(('state=blocked:app=claude-code:kind=permission:title=%s:msg=%s'):format(title, msg))
-      .. '; sleep 30'
+    osc(
+      ('state=blocked:app=claude-code:kind=permission:title=%s:msg=%s'):format(
+        title,
+        msg
+      )
+    ) .. '; sleep 30'
   )
   wait_icon('⏸')
   eq(sent(), {
-    ('\27]7501;state=blocked:kind=permission:app=claude-code:title=%s:msg=%s\27\\'):format(title, msg),
+    ('\27]7501;state=blocked:kind=permission:app=claude-code:title=%s:msg=%s\27\\'):format(
+      title,
+      msg
+    ),
   })
 end
 
@@ -274,7 +305,12 @@ end
 T['takes a status by buffer after the job has exited'] = function()
   start_term('exit 4')
   eq(child.wait_for('_G.closed'), true)
-  eq(child.lua_get([[HueyTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 4', app = 'nvim-run' })]]), true)
+  eq(
+    child.lua_get(
+      [[HueyTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 4', app = 'nvim-run' })]]
+    ),
+    true
+  )
   eq(icon(), '⊘')
   eq(status().msg, 'exit 4')
   -- an exited terminal is not an agent
@@ -287,16 +323,25 @@ T['does not notify for an nvim-run status'] = function()
     _G.notified = {}
     vim.notify = function(msg) table.insert(_G.notified, msg) end
   ]])
-  child.lua([[HueyTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 1', app = 'nvim-run' })]])
+  child.lua(
+    [[HueyTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 1', app = 'nvim-run' })]]
+  )
   eq(icon(), '⊘')
   eq(child.lua_get('#_G.notified'), 0)
-  child.lua([[HueyTerm.report_buf(_G.term_buf, { state = 'done', app = 'claude-code' })]])
+  child.lua(
+    [[HueyTerm.report_buf(_G.term_buf, { state = 'done', app = 'claude-code' })]]
+  )
   eq(child.lua_get('#_G.notified'), 1)
 end
 
 T['report_buf ignores a buffer that is not a terminal'] = function()
   child.lua([[require('huey.term').setup()]])
-  eq(child.lua_get([[HueyTerm.report_buf(vim.api.nvim_get_current_buf(), { state = 'done' })]]), false)
+  eq(
+    child.lua_get(
+      [[HueyTerm.report_buf(vim.api.nvim_get_current_buf(), { state = 'done' })]]
+    ),
+    false
+  )
 end
 
 return T

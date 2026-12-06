@@ -12,7 +12,15 @@ local start_bare = function() child.restart({ '-u', 'NONE', '--cmd', 'set rtp+=.
 
 local T = new_set({ hooks = { pre_case = start_bare, post_once = child.stop } })
 
-T['sets up alone'] = new_set({ parametrize = { { 'term' }, { 'termlink' }, { 'projects' }, { 'agents' }, { 'presentation' } } })
+T['sets up alone'] = new_set({
+  parametrize = {
+    { 'term' },
+    { 'termlink' },
+    { 'projects' },
+    { 'agents' },
+    { 'presentation' },
+  },
+})
 
 T['sets up alone']['without other modules'] = function(name)
   local args = name == 'projects' and { { store = vim.fn.tempname() } } or {}
@@ -54,7 +62,10 @@ end
 T['projects picks with vim.ui.select without mini.pick'] = function()
   stub_select()
   local store = vim.fn.tempname()
-  vim.fn.writefile({ vim.json.encode({ { name = 'here', path = vim.fn.getcwd() } }) }, store)
+  vim.fn.writefile(
+    { vim.json.encode({ { name = 'here', path = vim.fn.getcwd() } }) },
+    store
+  )
   child.lua([[require('huey.projects').setup(...)]], { { store = store } })
   child.lua([[require('huey.projects').pick()]])
   local selects = child.lua_get('_G.selects')

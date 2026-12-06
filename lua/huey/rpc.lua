@@ -34,7 +34,9 @@ Rpc.run = function(addr, code, args, on_done)
   end
   if on_done then return H.lua_async(addr, code, args, on_done) end
   local done, res = false, nil
-  H.lua_async(addr, code, args, function(r) done, res = true, r end)
+  H.lua_async(addr, code, args, function(r)
+    done, res = true, r
+  end)
   vim.wait(Rpc.timeout_ms + 500, function() return done end, 10)
   return res
 end
@@ -59,7 +61,9 @@ end
 -- `Rpc.timeout_ms`.
 H.lua_async = function(addr, code, args, on_done)
   local pipe = vim.uv.fs_stat(addr) and vim.uv.new_pipe(false)
-  if not pipe then return vim.schedule(function() on_done(nil) end) end
+  if not pipe then
+    return vim.schedule(function() on_done(nil) end)
+  end
   local timer = assert(vim.uv.new_timer())
 
   local buf, finished = '', false
@@ -70,7 +74,9 @@ H.lua_async = function(addr, code, args, on_done)
     if not timer:is_closing() then timer:close() end
     -- reply is { 1, msgid, error, result }
     local res
-    if type(reply) == 'table' and reply[3] == vim.NIL and reply[4] ~= vim.NIL then res = reply[4] end
+    if type(reply) == 'table' and reply[3] == vim.NIL and reply[4] ~= vim.NIL then
+      res = reply[4]
+    end
     vim.schedule(function() on_done(res) end)
   end
 

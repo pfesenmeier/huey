@@ -185,7 +185,11 @@ local T = new_set({
 })
 
 --- Names of `M.list()`, in order.
-local names = function() return child.lua_get('vim.tbl_map(function(p) return p.name end, _G.projects.list())') end
+local names = function()
+  return child.lua_get(
+    'vim.tbl_map(function(p) return p.name end, _G.projects.list())'
+  )
+end
 
 T['M.list()'] = new_set()
 
@@ -221,10 +225,7 @@ T['M.add()']['appends the folder to the store'] = function()
   local root = setup_ws({})
   vim.fn.mkdir(root .. '/new', 'p')
   eq(child.lua_get('_G.projects.add(...)', { root .. '/new' }), 'new')
-  eq(
-    names(),
-    { 'alpha', 'beta', 'gamma', 'delta', 'new' }
-  )
+  eq(names(), { 'alpha', 'beta', 'gamma', 'delta', 'new' })
   eq(stored(root)[5], { name = 'new', path = root .. '/new' })
 end
 
@@ -276,10 +277,14 @@ end
 
 T['M.remove()']['refuses the project this nvim is in'] = function()
   local root = setup_ws({}, 'beta')
-  child.lua('_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end')
+  child.lua(
+    '_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end'
+  )
   eq(child.lua_get([[_G.projects.remove('beta')]]), vim.NIL)
   eq(#stored(root), 4)
-  eq(child.lua_get('_G.notes'), { "projects: can't remove beta: this nvim is in it. Connect to another project first" })
+  eq(child.lua_get('_G.notes'), {
+    "projects: can't remove beta: this nvim is in it. Connect to another project first",
+  })
 end
 
 T['M.current()'] = new_set()
@@ -291,7 +296,10 @@ end
 
 T['M.current()']['resolves cwd to its project'] = function()
   local root = setup_ws({}, 'gamma')
-  eq(child.lua_get('_G.projects.current()'), { index = 3, name = 'gamma', path = root .. '/gamma' })
+  eq(
+    child.lua_get('_G.projects.current()'),
+    { index = 3, name = 'gamma', path = root .. '/gamma' }
+  )
 end
 
 T['M.current()']['is nil outside any project'] = function()
@@ -433,7 +441,15 @@ local setup_git = function()
   vim.fn.writefile({ vim.json.encode(spec) }, o.store)
   vim.fn.mkdir(o.workspace_dir .. '/alpha', 'p')
   for _, ws in ipairs({ 'one', 'two' }) do
-    helpers.git(repo, 'worktree', 'add', '--quiet', '-b', ws, o.workspace_dir .. '/alpha/' .. ws)
+    helpers.git(
+      repo,
+      'worktree',
+      'add',
+      '--quiet',
+      '-b',
+      ws,
+      o.workspace_dir .. '/alpha/' .. ws
+    )
   end
   child.lua(
     [[
@@ -609,7 +625,10 @@ T['M.remove_workspace()']['refuses the default workspace'] = function()
   eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'default')]]), vim.NIL)
   eq(jj_workspaces(repo), { 'default', 'one', 'two' })
   eq(vim.fn.isdirectory(repo), 1)
-  eq(child.lua_get('_G.notes'), { "projects: can't remove alpha: it is the project folder" })
+  eq(
+    child.lua_get('_G.notes'),
+    { "projects: can't remove alpha: it is the project folder" }
+  )
 end
 
 T['M.remove_workspace()']['refuses the workspace this nvim is in'] = function()
@@ -617,7 +636,9 @@ T['M.remove_workspace()']['refuses the workspace this nvim is in'] = function()
   child.fn.chdir(root .. '/workspaces/alpha/one')
   eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), vim.NIL)
   eq(jj_workspaces(repo), { 'default', 'one', 'two' })
-  eq(child.lua_get('_G.notes'), { "projects: can't remove alpha/one: this nvim is in it. Connect to another workspace first" })
+  eq(child.lua_get('_G.notes'), {
+    "projects: can't remove alpha/one: this nvim is in it. Connect to another workspace first",
+  })
 end
 
 T['M.remove_workspace()']['refuses a workspace the project does not have'] = function()
@@ -651,7 +672,12 @@ T['M.run()'] = new_set()
 T['M.run()']['returns what the chunk returns in a workspace server'] = function()
   local root = setup_live()
   start_server(root, 'beta/feature')
-  eq(child.lua_get([[_G.projects.run('beta', 'feature', 'return vim.g.tag .. ...', { '!' })]]), 'beta/feature!')
+  eq(
+    child.lua_get(
+      [[_G.projects.run('beta', 'feature', 'return vim.g.tag .. ...', { '!' })]]
+    ),
+    'beta/feature!'
+  )
 end
 
 T['M.run()']['runs in process in its own server'] = function()
@@ -706,7 +732,9 @@ local git_worktrees = function(repo)
   local names = {}
   for line in vim.gsplit(helpers.git(repo, 'worktree', 'list', '--porcelain'), '\n') do
     local path = line:match('^worktree (.*)$')
-    if path then names[#names + 1] = #names == 0 and 'default' or vim.fs.basename(path) end
+    if path then
+      names[#names + 1] = #names == 0 and 'default' or vim.fs.basename(path)
+    end
   end
   table.sort(names)
   return names
@@ -759,7 +787,9 @@ T['git']['remove_workspace() refuses a worktree with changes'] = function()
   vim.fn.writefile({ 'new' }, root .. '/workspaces/alpha/one/b.txt')
   eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), vim.NIL)
   eq(git_worktrees(repo), { 'default', 'one', 'two' })
-  eq(child.lua_get('_G.notes'), { "projects: can't remove alpha/one: it has uncommitted changes. Commit or stash them first" })
+  eq(child.lua_get('_G.notes'), {
+    "projects: can't remove alpha/one: it has uncommitted changes. Commit or stash them first",
+  })
 end
 
 T['git']['remove_workspace() prunes a worktree whose folder is gone'] = function()
@@ -789,7 +819,9 @@ T['commands'] = new_set()
 
 T['commands']['HueyProjectRemove drops a project'] = function()
   setup_ws({})
-  child.lua('_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end')
+  child.lua(
+    '_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end'
+  )
   child.cmd('HueyProjectRemove beta')
   eq(names(), { 'alpha', 'gamma', 'delta' })
   eq(child.lua_get('_G.notes'), { "projects: removed 'beta'" })
@@ -822,7 +854,10 @@ T['commands']['HueyProjectAddWorkspace refuses a bare name outside any project']
   child.fn.chdir(root .. '/elsewhere')
   child.cmd('HueyProjectAddWorkspace three')
   eq(git_worktrees(repo), { 'default', 'one', 'two' })
-  eq(child.lua_get('_G.notes'), { "projects: this nvim is in no project: name the workspace '<project>/three'" })
+  eq(
+    child.lua_get('_G.notes'),
+    { "projects: this nvim is in no project: name the workspace '<project>/three'" }
+  )
 end
 
 T['commands']['HueyProjectRemoveWorkspace deletes a workspace'] = function()
@@ -838,13 +873,18 @@ T['commands']['complete workspaces'] = function()
   local complete = function(cmd) return child.fn.getcompletion(cmd .. ' ', 'cmdline') end
   eq(complete('HueyProjectRemoveWorkspace'), { 'alpha/one', 'alpha/two' })
   eq(complete('HueyProjectAddWorkspace')[1], 'alpha/')
-  eq(complete('HueyProjectVcs'), { 'alpha', 'alpha/one', 'alpha/two', 'beta', 'gamma', 'delta' })
+  eq(
+    complete('HueyProjectVcs'),
+    { 'alpha', 'alpha/one', 'alpha/two', 'beta', 'gamma', 'delta' }
+  )
 end
 
 T['commands']['HueyProjectVcs defaults to the current workspace'] = function()
   local root = setup_git()
   child.fn.chdir(root .. '/workspaces/alpha/two')
-  child.lua('_G.opened = {}; _G.projects.open_vcs_ui = function(n, w) table.insert(_G.opened, { n, w }) end')
+  child.lua(
+    '_G.opened = {}; _G.projects.open_vcs_ui = function(n, w) table.insert(_G.opened, { n, w }) end'
+  )
   child.cmd('HueyProjectVcs')
   child.cmd('HueyProjectVcs alpha/one')
   eq(child.lua_get('_G.opened'), { { 'alpha', 'two' }, { 'alpha', 'one' } })

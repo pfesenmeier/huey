@@ -594,7 +594,13 @@ H.on_term_open = function(buf)
     end,
   })
 
-  H.map(buf, opts.mouse_modes, opts.mouse_key, HueyTermLink.open_at_mouse, { desc = 'Open link under mouse' })
+  H.map(
+    buf,
+    opts.mouse_modes,
+    opts.mouse_key,
+    HueyTermLink.open_at_mouse,
+    { desc = 'Open link under mouse' }
+  )
 
   if H.is_key(opts.mouse_key) and opts.stay_in_terminal then
     local map_opts = { expr = true, desc = 'Stay in Terminal mode after a click' }
@@ -605,7 +611,13 @@ H.on_term_open = function(buf)
   -- distinguish the two. That is the fallback for a click the 't' map misses:
   -- ":h terminal-input" says an unhandled click drops terminal focus and is
   -- reprocessed as in a normal buffer, which lands here.
-  H.map(buf, 'n', opts.cursor_key, HueyTermLink.open_at_cursor, { desc = 'Open link under cursor' })
+  H.map(
+    buf,
+    'n',
+    opts.cursor_key,
+    HueyTermLink.open_at_cursor,
+    { desc = 'Open link under cursor' }
+  )
 end
 
 -- A key to map: not `false`, `nil` or `''`
@@ -616,8 +628,13 @@ H.is_key = function(lhs) return type(lhs) == 'string' and lhs ~= '' end
 H.map = function(buf, modes, lhs, rhs, opts)
   if not H.is_key(lhs) then return end
   for _, mode in ipairs(type(modes) == 'table' and modes or { modes }) do
-    local taken = vim.api.nvim_buf_call(buf, function() return vim.fn.maparg(lhs, mode) ~= '' end)
-    if not taken then vim.keymap.set(mode, lhs, rhs, vim.tbl_extend('force', opts, { buffer = buf })) end
+    local taken = vim.api.nvim_buf_call(
+      buf,
+      function() return vim.fn.maparg(lhs, mode) ~= '' end
+    )
+    if not taken then
+      vim.keymap.set(mode, lhs, rhs, vim.tbl_extend('force', opts, { buffer = buf }))
+    end
   end
 end
 
