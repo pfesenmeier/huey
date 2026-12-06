@@ -246,6 +246,7 @@
 
 local projects = require('huey.projects')
 local agents = require('huey.agents')
+local edits = require('huey.edits')
 local status = require('huey.status')
 
 local HueyExplorer = {}
@@ -407,6 +408,14 @@ H.current_index = function() return H.model.current and H.model.current.index en
 H.is_current = function(name, ws)
   local current = H.model.current
   return current ~= nil and current.label == projects.label(name, ws)
+end
+
+--- Says each of `warnings`, edits `=` ignores.
+--- @param warnings string[]
+H.warn = function(warnings)
+  for _, w in ipairs(warnings) do
+    vim.notify('explorer: ' .. w, vim.log.levels.WARN)
+  end
 end
 
 -- Layout ----------------------------------------------------------------------
@@ -647,56 +656,17 @@ H.set_rows = function(pane, rows)
   vim.bo[buf].modified = false
 end
 
---- Matches the lines of `pane` to the rows it listed. A line is its row's
---- while it carries the row's mark, whatever its text now. A line with no
---- mark that reads as a row whose own line is gone is that row put back, as
---- `ddp` does: a deleted line takes its mark with it.
----
---- Returns, by line, the row each is (nil for a new one) and its trimmed text,
---- and the rows no line is, which were deleted. A blank line is no row.
---- @return { row: { text: string, item: table }?, text: string }[] lines
---- @return { text: string, item: table }[] removed
+--- Matches the lines of `pane` to the rows it listed, as `edits.diff()` does,
+--- by the marks `H.set_rows()` left.
+--- @return huey.Line[] lines
+--- @return huey.Row[] removed
 H.diff = function(pane)
-  local lines =
-    vim.tbl_map(vim.trim, vim.api.nvim_buf_get_lines(pane.buf, 0, -1, false))
-  local out, claimed = {}, {}
-  for i, text in ipairs(lines) do
-    out[i] = { text = text }
-  end
-  local marks =
+  local texts = vim.api.nvim_buf_get_lines(pane.buf, 0, -1, false)
+  local marks = vim.tbl_map(
+    function(m) return { m[1], m[2], m[4].invalid } end,
     vim.api.nvim_buf_get_extmarks(pane.buf, H.id_ns, 0, -1, { details = true })
-  for _, m in ipairs(marks) do
-    local row, line = pane.rows[m[1]], out[m[2] + 1]
-    if row and line and not m[4].invalid and line.text ~= '' then
-      if not line.row and not claimed[row] then
-        line.row, claimed[row] = row, true
-      end
-    end
-  end
-  for _, line in ipairs(out) do
-    if not line.row and line.text ~= '' then
-      for _, row in ipairs(pane.rows) do
-        if not claimed[row] and row.text == line.text then
-          line.row, claimed[row] = row, true
-          break
-        end
-      end
-    end
-  end
-  local removed = vim.tbl_filter(function(r) return not claimed[r] end, pane.rows)
-  return out, removed
-end
-
---- The new lines of a diff, without blanks and repeats.
---- @return string[]
-H.added = function(lines)
-  local out = {}
-  for _, line in ipairs(lines) do
-    if not line.row and line.text ~= '' and not vim.tbl_contains(out, line.text) then
-      out[#out + 1] = line.text
-    end
-  end
-  return out
+  )
+  return edits.diff(pane.rows, texts, marks)
 end
 
 --- The row on the cursor line of `pane`, unless the line was edited since it
@@ -936,60 +906,26 @@ H.confirm = function(plans)
   return vim.fn.confirm(msg, '&Yes\n&No', 1, 'Question') == 1
 end
 
---- Plans removing every project whose line was deleted from the list,
---- stopping its servers. Nothing on disk is touched. The current project is
---- where this nvim runs, so it is not removed. New lines are not projects to
---- add; that takes a folder, which `:HueyProjectAdd` picks. A project whose
---- line was edited stays as it is: rename it in the store.
+--- Plans the edits of the project pane, see `edits.projects()`. Removing a
+--- project stops its servers; nothing on disk is touched.
 --- @return huey.Plan
 H.plan_projects = function()
-  local lines, removed_rows = H.diff(H.panes.projects)
-  local removed = vim.tbl_map(function(r) return r.item.name end, removed_rows)
-  local current = H.model.current and H.model.current.name
-  if vim.tbl_contains(removed, current) then
-    vim.notify(
-      "explorer: can't remove the current project; kept " .. current,
-      vim.log.levels.WARN
-    )
-    removed = vim.tbl_filter(function(n) return n ~= current end, removed)
-  end
-  local added = H.added(lines)
-  if #added > 0 then
-    vim.notify(
-      'explorer: adding projects is not supported, use :HueyProjectAdd; ignored '
-        .. table.concat(added, ', '),
-      vim.log.levels.WARN
-    )
-  end
-  local renamed = {}
-  for _, line in ipairs(lines) do
-    if line.row and line.row.text ~= line.text then
-      renamed[#renamed + 1] = line.row.text
-    end
-  end
-  if #renamed > 0 then
-    vim.notify(
-      ('explorer: renaming projects is not supported, edit %s; kept %s'):format(
-        projects.config.store,
-        table.concat(renamed, ', ')
-      ),
-      vim.log.levels.WARN
-    )
-  end
+  local lines, removed = H.diff(H.panes.projects)
+  local p = edits.projects(lines, removed, {
+    current = H.model.current and H.model.current.name,
+    store = projects.config.store,
+  })
+  H.warn(p.warnings)
   local apply = function()
-    for _, name in ipairs(removed) do
+    for _, name in ipairs(p.remove) do
       projects.remove(name)
     end
     -- panes right of this one may show a project that is gone
     local a, ws = H.panes.agents, H.panes.workspaces
-    if a and vim.tbl_contains(removed, a.project) then H.close_agents() end
-    if ws and vim.tbl_contains(removed, ws.project) then H.close_workspaces() end
+    if a and vim.tbl_contains(p.remove, a.project) then H.close_agents() end
+    if ws and vim.tbl_contains(p.remove, ws.project) then H.close_workspaces() end
   end
-  return {
-    what = 'projects',
-    changes = vim.tbl_map(function(n) return { 'DELETE', n } end, removed),
-    apply = apply,
-  }
+  return { what = 'projects', changes = p.changes, apply = apply }
 end
 
 --- Applies the edits of every pane, kept ones included, after one prompt.
@@ -1067,92 +1003,37 @@ H.mark_workspaces = function(pane)
   )
 end
 
---- Splits a workspace line `name/prompt` into the workspace name and the
---- prompt, nil when there is none. Every later `/` is part of the prompt.
-H.split_workspace_line = function(line)
-  local name, prompt = line:match('^([^/]*)/(.*)$')
-  if not name then return vim.trim(line), nil end
-  prompt = vim.trim(prompt)
-  return vim.trim(name), prompt ~= '' and prompt or nil
-end
-
---- Plans the edits of workspace pane `ws`: deleted lines remove their
---- workspace, new lines `name` create one, and `name/prompt` (new, or a
---- workspace's own line with a prompt added) starts an agent in it, creating
---- it first when needed. A workspace's line renamed to another name removes
---- it and creates the new one. The default and current workspaces are never
---- removed.
+--- Plans the edits of workspace pane `ws`, see `edits.workspaces()`. The
+--- default and current workspaces are never removed.
 --- @param ws huey.Pane
 --- @return huey.Plan
 H.plan_workspaces = function(ws)
-  local lines, removed_rows = H.diff(ws)
-  local names = vim.tbl_map(function(r) return r.text end, ws.rows)
-
-  -- workspaces to remove and create, and the agents to start, as
-  -- `{ workspace, prompt }`
-  local removed = vim.tbl_map(function(r) return r.text end, removed_rows)
-  local create, start = {}, {}
-  for _, line in ipairs(lines) do
-    if line.text ~= '' and (not line.row or line.row.text ~= line.text) then
-      local name, prompt = H.split_workspace_line(line.text)
-      if line.row and name ~= line.row.text then
-        -- renamed
-        removed[#removed + 1] = line.row.text
-      end
-      if
-        not vim.tbl_contains(names, name) and not vim.tbl_contains(create, name)
-      then
-        create[#create + 1] = name
-      end
-      if prompt then start[#start + 1] = { name, prompt } end
-    end
+  local keep = { default = true }
+  for _, r in ipairs(ws.rows) do
+    if H.is_current(ws.project, r.text) then keep[r.text] = true end
   end
-
-  local kept = vim.tbl_filter(
-    function(n) return n == 'default' or H.is_current(ws.project, n) end,
-    removed
-  )
-  if #kept > 0 then
-    vim.notify(
-      "explorer: can't remove the default or current workspace; kept "
-        .. table.concat(kept, ', '),
-      vim.log.levels.WARN
-    )
-  end
-  local delete = vim.tbl_filter(
-    function(n) return not vim.tbl_contains(kept, n) end,
-    removed
-  )
-
-  local changes = {}
-  for _, name in ipairs(delete) do
-    changes[#changes + 1] = { 'DELETE', name }
-  end
-  for _, name in ipairs(create) do
-    changes[#changes + 1] = { 'CREATE', name }
-  end
-  for _, s in ipairs(start) do
-    changes[#changes + 1] = { 'AGENT ', ('%s: %s'):format(s[1], s[2]) }
-  end
+  local lines, removed = H.diff(ws)
+  local p = edits.workspaces(lines, removed, { keep = keep })
+  H.warn(p.warnings)
   local apply = function()
-    for _, name in ipairs(delete) do
+    for _, name in ipairs(p.remove) do
       projects.remove_workspace(ws.project, name)
     end
     -- a workspace that failed to create has nowhere to start its agents
     local failed = {}
-    for _, name in ipairs(create) do
+    for _, name in ipairs(p.create) do
       if not projects.add_workspace(ws.project, name) then failed[name] = true end
     end
-    for _, s in ipairs(start) do
+    for _, s in ipairs(p.start) do
       if not failed[s[1]] then H.start_agent(ws.project, s[1], s[2]) end
     end
     -- an agent pane over a removed workspace lists nothing that still exists
     local a = H.panes.agents
-    if a and a.project == ws.project and vim.tbl_contains(delete, a.workspace) then
+    if a and a.project == ws.project and vim.tbl_contains(p.remove, a.workspace) then
       H.close_agents()
     end
   end
-  return { what = 'workspaces of ' .. ws.project, changes = changes, apply = apply }
+  return { what = 'workspaces of ' .. ws.project, changes = p.changes, apply = apply }
 end
 
 --- The workspace on the cursor line, unless the line was edited since it was
@@ -1379,44 +1260,23 @@ H.agent_under_cursor = function()
   return row and row.item
 end
 
---- Plans the edits of agent pane `a`: deleted lines stop their agent, and new
---- lines start one with the line as its prompt, in a pane of one workspace.
---- An agent's line that was edited keeps its agent: agents can't be renamed.
+--- Plans the edits of agent pane `a`, see `edits.agents()`. A pane over
+--- several workspaces has nowhere to start an agent.
 --- @param a huey.Pane
 --- @return huey.Plan
 H.plan_agents = function(a)
-  -- a pane over several workspaces has nowhere to start one
-  local single = a.workspace ~= nil
-  local lines, removed_rows = H.diff(a)
-  local removed = vim.tbl_map(function(r) return r.item end, removed_rows)
-  local create = H.added(lines)
-
-  if #create > 0 and not single then
-    vim.notify(
-      'explorer: agents start in one workspace, open its agents with l; ignored '
-        .. table.concat(create, ', '),
-      vim.log.levels.WARN
-    )
-    create = {}
-  end
-
-  local changes = {}
-  for _, g in ipairs(removed) do
-    local where = single and '' or ('  (%s)'):format(g.server.label)
-    changes[#changes + 1] = { 'DELETE', g.text .. where }
-  end
-  for _, prompt in ipairs(create) do
-    changes[#changes + 1] = { 'CREATE', prompt }
-  end
+  local lines, removed = H.diff(a)
+  local p = edits.agents(lines, removed, { single = a.workspace ~= nil })
+  H.warn(p.warnings)
   local apply = function()
-    for _, g in ipairs(removed) do
+    for _, g in ipairs(p.remove) do
       agents.remove(g)
     end
-    for _, prompt in ipairs(create) do
+    for _, prompt in ipairs(p.start) do
       H.start_agent(a.project, a.workspace, prompt)
     end
   end
-  return { what = 'agents of ' .. a.label, changes = changes, apply = apply }
+  return { what = 'agents of ' .. a.label, changes = p.changes, apply = apply }
 end
 
 --- Moves the UI to the agent under the cursor, showing its terminal.
