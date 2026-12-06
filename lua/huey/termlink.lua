@@ -132,6 +132,13 @@ H.links = {}
 --- @type table<integer, { uri: string, row: integer, col: integer, end_row: integer, end_col: integer }[]>
 H.queued = {}
 
+--- Links that were queued before the latest buffer sync, so the synced text is
+--- the screen their coordinates referred to. Links closed after that sync stay
+--- in `H.queued` for the next one: a flush scheduled by a sync can run after
+--- later sequences arrive, and those must not be placed against the old text.
+--- @type table<integer, table[]>
+H.ready = {}
+
 --- @type table<integer, boolean> buffers with a flush already scheduled
 H.flush_scheduled = {}
 
@@ -314,8 +321,8 @@ end
 --- by definition matched against a later frame.
 --- @param buf integer
 H.flush = function(buf)
-  local queue = H.queued[buf]
-  H.queued[buf] = nil
+  local queue = H.ready[buf]
+  H.ready[buf] = nil
   if not queue then return end
   if not vim.api.nvim_buf_is_valid(buf) then return end
 
@@ -590,7 +597,11 @@ H.on_term_open = function(buf)
   vim.api.nvim_buf_attach(buf, false, {
     on_lines = function(_, _, _, firstline, _, new_lastline)
       H.on_lines_change(buf, firstline, new_lastline)
-      if H.queued[buf] then H.schedule_flush(buf) end
+      if H.queued[buf] then
+        H.ready[buf] = vim.list_extend(H.ready[buf] or {}, H.queued[buf])
+        H.queued[buf] = nil
+        H.schedule_flush(buf)
+      end
     end,
   })
 
@@ -659,6 +670,7 @@ H.create_autocmds = function()
     callback = function(ev)
       H.pending[ev.buf] = nil
       H.queued[ev.buf] = nil
+      H.ready[ev.buf] = nil
       H.flush_scheduled[ev.buf] = nil
       H.links[ev.buf] = nil
       H.repainting[ev.buf] = nil
