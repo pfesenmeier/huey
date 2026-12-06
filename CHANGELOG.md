@@ -18,6 +18,12 @@
   as `huey.agents` already did, rather than by the `app` they report, so
   they never notify even before they report.
 
+### huey.termlink
+
+- Output whose first line arrives in pieces, as a macOS pty may deliver it,
+  no longer counts as a repaint. It did, and from then on links sharing a
+  URI were merged: rg's file heading lost its link to the match line below.
+
 ### huey.projects
 
 - New commands, so projects and workspaces can be managed without

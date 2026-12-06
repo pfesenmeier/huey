@@ -192,6 +192,16 @@ T['H.on_lines_change()']['ignores a rewrite of the last line'] = function()
   eq(H.repainting[777], nil)
 end
 
+T['H.on_lines_change()']['ignores row 0 written again while it is the only row'] = function()
+  -- The first line's text arriving in two pieces, as a slow or chunked pty
+  -- delivers it, writes row 0 twice. That is output, not a redraw.
+  H.on_lines_change(777, 0, 1)
+  H.on_lines_change(777, 0, 1)
+  eq(H.repainting[777], nil)
+  H.on_lines_change(777, 0, 2) -- the line ends and the next begins
+  eq(H.repainting[777], nil)
+end
+
 -- Terminal behaviour needs a real job, a real screen and real extmarks.
 T['terminal'] =
   new_set({ hooks = { pre_case = child.setup, post_once = child.stop } })
@@ -303,6 +313,21 @@ T['terminal']['keeps a heading and its match line that share a URI'] = function(
   -- The line-number column on row 1, and nothing at 'hello' after the ':'.
   eq(child.lua_get('_G.tl.H.link_at(_G.term_buf, 1, 0)'), 'file:///tmp/f.lua#1')
   eq(child.lua_get('_G.tl.H.link_at(_G.term_buf, 1, 2)'), vim.NIL)
+end
+
+T['terminal']['keeps both when the heading arrives in pieces'] = function()
+  -- As the case above, with the heading's text split across two writes, as a
+  -- macOS pty may deliver it: row 0 is written twice, which is no repaint.
+  start_term(table.concat({
+    [[printf '\033]8;;file:///tmp/f.lua#1\007f.l']],
+    'sleep 0.2',
+    [[printf 'ua\033]8;;\007\n']],
+    [[printf '\033]8;;file:///tmp/f.lua#1\0071\033]8;;\007:hello\n']],
+    'sleep 5',
+  }, '; '))
+  wait_for_links('f%.lua', 2)
+  eq(n_links(), 2)
+  eq(child.lua_get('_G.tl.H.repainting[_G.term_buf]'), vim.NIL)
 end
 
 T['terminal']['keeps the newer link when the screen is repainted'] = function()

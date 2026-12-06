@@ -153,8 +153,8 @@ H.flush_scheduled = {}
 H.repainting = {}
 
 --- Highest row the buffer has ever populated, per buffer. A write starting
---- above row 0 while this is already past 0 is a top-of-screen redraw, not an
---- append -- see `H.on_lines_change`.
+--- at row 0 once a later row exists is a top-of-screen redraw, not an append
+--- -- see `H.on_lines_change`.
 --- @type table<integer, integer>
 H.high_water = {}
 
@@ -578,7 +578,10 @@ end
 --- @param firstline integer 0-based first changed row
 --- @param new_lastline integer 0-based row past the last changed row
 H.on_lines_change = function(buf, firstline, new_lastline)
-  if firstline == 0 and (H.high_water[buf] or 0) > 0 then
+  -- Only once a later row exists: row 0 written again while it is still the
+  -- last row is the line being written, its text arriving in pieces, as a
+  -- slow or chunked pty delivers it.
+  if firstline == 0 and (H.high_water[buf] or 0) > 1 then
     H.repainting[buf] = true
   end
   if new_lastline > (H.high_water[buf] or 0) then
