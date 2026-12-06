@@ -108,8 +108,8 @@
 ---   workspace names can fail to start a server.
 ---@tag HueyProjects
 
-local rpc = require('huey.rpc')
-local vcs = require('huey.vcs')
+local rpc = require('huey.private.rpc')
+local vcs = require('huey.private.vcs')
 
 local HueyProjects = {}
 local H = {}

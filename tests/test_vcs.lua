@@ -1,4 +1,4 @@
--- 'huey.vcs' on its own: detecting repos, reading jj and git output, and
+-- 'huey.private.vcs' on its own: detecting repos, reading jj and git output, and
 -- listing many repos at once. 'tests/test_projects.lua' covers adding and
 -- removing workspaces through 'huey.projects'.
 local helpers = dofile('tests/helpers.lua')
@@ -13,7 +13,7 @@ local T = new_set({
   hooks = {
     pre_case = function()
       child.setup()
-      child.lua([[_G.vcs = require('huey.vcs')]])
+      child.lua([[_G.vcs = require('huey.private.vcs')]])
     end,
     post_case = function()
       for _, dir in ipairs(temp) do

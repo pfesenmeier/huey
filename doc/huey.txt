@@ -99,6 +99,8 @@ report and find agents.
 Design. Each module is a single file under `lua/huey/`, independent of the
 others except where |huey-modules| says so. Everything a module does
 outside its setup happens through its functions, so it can be scripted.
+Files under `lua/huey/private/` are helpers the modules share: no setup,
+no global, no help, and no promise they stay the same between releases.
 
 Setup. A module with a setup creates a global table named after it
 (`HueyProjects`, `HueyTerm`, ...) holding its functions, as 'mini.nvim'

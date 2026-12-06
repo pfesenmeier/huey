@@ -238,7 +238,7 @@
 
 local projects = require('huey.projects')
 local agents = require('huey.agents')
-local status = require('huey.status')
+local status = require('huey.private.status')
 
 local HueyExplorer = {}
 local H = {}

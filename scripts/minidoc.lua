@@ -48,8 +48,8 @@ local modules = {
   'termlink',
 }
 
--- Files documented in another module's help, by module. 'lua/huey/rpc.lua',
--- 'lua/huey/status.lua' and 'lua/huey/vcs.lua' are internal and have no help.
+-- Files documented in another module's help, by module. Modules in
+-- 'lua/huey/private/' are internal and have no help.
 local sources = {}
 
 for _, m in ipairs(modules) do

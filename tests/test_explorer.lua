@@ -1569,7 +1569,7 @@ T['workspace with agent']['the new agents count on the workspace line'] = functi
   eq(
     vim.tbl_contains(
       tally,
-      '  ' .. child.lua_get([[require('huey.status').icon('idle')]]) .. '1'
+      '  ' .. child.lua_get([[require('huey.private.status').icon('idle')]]) .. '1'
     ),
     true
   )

@@ -81,7 +81,7 @@
 local HueyTerm = {}
 local H = {}
 
-local Status = require('huey.status')
+local Status = require('huey.private.status')
 
 -- OSC 7501 is described in the help, see |HueyTerm-protocol|
 

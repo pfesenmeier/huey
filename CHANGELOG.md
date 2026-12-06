@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Internal
+
+- `huey.rpc`, `huey.status` and `huey.vcs` moved to `huey.private.rpc`,
+  `huey.private.status` and `huey.private.vcs`. They were never documented
+  API; code that required them must use the new names.
+
 ### huey.term
 
 - No longer follows OSC 7: a terminal's `cd` doesn't change the window's

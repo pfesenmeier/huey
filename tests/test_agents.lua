@@ -47,7 +47,7 @@ end
 
 --- Sets up 'huey.projects' over real project folders and 'huey.agents' with
 --- an agent that prints its prompt and stays running. `_G.projects` and
---- `_G.ha` are the modules. `huey.rpc`'s `connect` is stubbed to record each
+--- `_G.ha` are the modules. `huey.private.rpc`'s `connect` is stubbed to record each
 --- address it moves the UI to in `_G.connected`; the real one is
 --- `_G.real_connect`. `_G.addr(label)` is the address of a project server.
 --- @return string root
@@ -65,7 +65,7 @@ local setup_live = function()
     local o = ...
     _G.projects = require('huey.projects')
     _G.projects.setup({ store = o.root .. '/projects.json', server_dir = o.root .. '/servers' })
-    local rpc = require('huey.rpc')
+    local rpc = require('huey.private.rpc')
     _G.connected, _G.real_connect = {}, rpc.connect
     rpc.connect = function(addr)
       if not rpc.is_self(addr) then table.insert(_G.connected, addr) end
@@ -266,7 +266,7 @@ T['M.open()']['shows a local terminal without connecting'] = function()
   child.cmd('enew')
   -- the real `connect`, with `vim.cmd('...')` recorded; `vim.cmd.buffer` still works
   child.lua([[
-    require('huey.rpc').connect = _G.real_connect
+    require('huey.private.rpc').connect = _G.real_connect
     _G.cmds = {}
     local cmd = vim.cmd
     vim.cmd = setmetatable({}, {

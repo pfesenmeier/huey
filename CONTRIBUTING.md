@@ -14,6 +14,9 @@ and `jj` for the tests that build jj repos (they skip without it).
 
 - Keep modules independent. A new dependency between modules, or on another
   plugin, goes in the module's help header and the README's dependency list.
+- Code shared by modules that is not part of any module's API goes in
+  `lua/huey/private/`: no setup, no global, no help of its own. Users must
+  not require it; it can change in any release.
 - Write tests with [mini.test](https://github.com/nvim-mini/mini.test) in
   `tests/test_<module>.lua`. `tests/test_modularity.lua` checks that every
   module loads and sets up alone, with no mini.nvim on the runtimepath.
