@@ -66,7 +66,7 @@ status protocol (OSC 7501, see [huey.term](huey-term.md#protocol)). The
 | Function | Action |
 | --- | --- |
 | `servers()` | The servers agents are looked for in |
-| `list(on_done)` | Agents in every server; with `on_done`, without blocking |
+| `list(on_done, servers)` | Agents in every server, or in `servers`; with `on_done`, without blocking |
 | `add(addr, prompt)` | Start `agent_cmd` with `prompt` in a new terminal of the server at `addr`, or of this nvim when nil |
 | `remove(agent)` | Delete the agent's terminal, which stops it |
 | `open(agent)` | Show the agent's terminal and move your UI to its server |

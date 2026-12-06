@@ -29,8 +29,8 @@ Features:
 - |huey.projects|, for the projects, workspaces and servers. Set it up first
   with |HueyProjects.setup()|; the explorer reads its config.
 - |huey.agents|, for the agents. It needs no setup unless you change
-  `agent_cmd` (see |HueyAgents.config|). Leave its `servers` unset, so it
-  lists the servers of |huey.projects|.
+  `agent_cmd` (see |HueyAgents.config|). The explorer looks in the servers
+  of |huey.projects|, whatever its `servers` says.
 - |huey.term| in every project server, for agent states. Without it agent
   panes list only the agents the explorer started, with no state.
 - `jj` or `git` for workspaces, and `jjui` or `lazygit` for `J`.

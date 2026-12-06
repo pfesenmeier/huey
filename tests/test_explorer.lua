@@ -1442,6 +1442,32 @@ T['status']['refreshing never waits on the servers, nor stacks up reads'] = func
   eq(child.lua_get('_G.reads'), 1)
 end
 
+T['status']['looks in the servers of projects, whatever agents says'] = function()
+  setup_agents({ beta = { working } })
+  child.lua([[
+    local projects, agents = require('huey.projects'), require('huey.agents')
+    projects.servers = function()
+      return { { project = 'beta', workspace = 'default', addr = 'sock:beta', label = 'beta' } }
+    end
+    agents.setup({ servers = function() return { { addr = 'elsewhere' } } end })
+    _G.looked = {}
+    local list = agents.list
+    agents.list = function(on_done, servers)
+      table.insert(_G.looked, vim.tbl_map(function(s) return s.addr end, servers or agents.servers()))
+      return list(on_done, servers)
+    end
+  ]])
+  open()
+  refresh()
+  child.lua('require("huey.explorer").statusline()')
+  child.poke_eventloop()
+  local looked = child.lua_get('_G.looked')
+  eq(#looked >= 3, true)
+  for _, addrs in ipairs(looked) do
+    eq(addrs, { 'sock:beta' })
+  end
+end
+
 T['workspace with agent'] = new_set()
 
 --- True when the last confirm prompt lists `text`.

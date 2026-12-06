@@ -31,6 +31,11 @@
 
 - The background refresh no longer waits on the servers, so a slow or hung
   one can't freeze the editor, and it starts no read while one is out.
+- Agents are looked for in the servers of `huey.projects`, whatever
+  `servers` of `huey.agents` says. Before, setting it emptied the explorer's
+  agent panes and tallies, which need the project and workspace those
+  servers name. `huey.agents`' `list()` takes the servers to look in as a
+  second argument.
 
 ### huey.presentation
 
