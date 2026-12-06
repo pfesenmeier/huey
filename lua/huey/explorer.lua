@@ -246,9 +246,9 @@
 
 local projects = require('huey.projects')
 local agents = require('huey.agents')
-local edits = require('huey.edits')
-local census = require('huey.census')
-local status = require('huey.status')
+local edits = require('huey.internal.edits')
+local census = require('huey.internal.census')
+local status = require('huey.internal.status')
 
 local HueyExplorer = {}
 local H = {}
@@ -261,8 +261,8 @@ H.id_ns = vim.api.nvim_create_namespace('HueyExplorerIds')
 
 -- Data ------------------------------------------------------------------------
 
---- What the panes show: the census of the last read (see `huey.census`),
---- nil while the explorer is closed.
+--- What the panes show: the census of the last read (see
+--- `huey.internal.census`), nil while the explorer is closed.
 --- @type huey.Census?
 H.model = nil
 

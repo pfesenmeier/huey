@@ -108,9 +108,9 @@
 ---   workspace names can fail to start a server.
 ---@tag HueyProjects
 
-local rpc = require('huey.rpc')
-local servers = require('huey.servers')
-local vcs = require('huey.vcs')
+local rpc = require('huey.internal.rpc')
+local servers = require('huey.internal.servers')
+local vcs = require('huey.internal.vcs')
 
 local HueyProjects = {}
 local H = {}

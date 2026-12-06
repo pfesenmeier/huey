@@ -47,8 +47,8 @@ end
 
 --- Sets up 'huey.projects' over real project folders and 'huey.agents' with
 --- an agent that prints its prompt and stays running. `_G.projects` and
---- `_G.ha` are the modules. `huey.rpc`'s `connect` is stubbed to record each
---- address it moves the UI to in `_G.connected`; the real one is
+--- `_G.ha` are the modules. `huey.internal.rpc`'s `connect` is stubbed to
+--- record each address it moves the UI to in `_G.connected`; the real one is
 --- `_G.real_connect`. `_G.addr(label)` is the address of a project server.
 --- @return string root
 local setup_live = function()
@@ -65,7 +65,7 @@ local setup_live = function()
     local o = ...
     _G.projects = require('huey.projects')
     _G.projects.setup({ store = o.root .. '/projects.json', server_dir = o.root .. '/servers' })
-    local rpc = require('huey.rpc')
+    local rpc = require('huey.internal.rpc')
     _G.connected, _G.real_connect = {}, rpc.connect
     rpc.connect = function(addr)
       if not rpc.is_self(addr) then table.insert(_G.connected, addr) end
@@ -113,7 +113,7 @@ local add_term_code = [[
   if icon == vim.NIL then icon = nil end
   if title == vim.NIL then title = nil end
   _G.icons, _G.agents = _G.icons or {}, _G.agents or {}
-  -- the state each icon stands for, as huey.status draws them
+  -- the state each icon stands for, as huey.internal.status draws them
   local states = { ['∿'] = 'working', ['⏸'] = 'blocked', ['●'] = 'done', ['⊘'] = 'error', ['·'] = 'idle' }
   _G.HueyTerm = _G.HueyTerm or {
     get_icon = function(b) return _G.icons[b] end,
@@ -281,7 +281,7 @@ T['M.open()']['shows a local terminal without connecting'] = function()
   child.cmd('enew')
   -- the real `connect`, with `vim.cmd('...')` recorded; `vim.cmd.buffer` still works
   child.lua([[
-    require('huey.rpc').connect = _G.real_connect
+    require('huey.internal.rpc').connect = _G.real_connect
     _G.cmds = {}
     local cmd = vim.cmd
     vim.cmd = setmetatable({}, {

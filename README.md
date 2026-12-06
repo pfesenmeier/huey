@@ -119,7 +119,8 @@ https://github.com/pfesenmeier/huey.nvim into your user-level skills folder.
 ## Principles
 
 - **Modules.** Each is one file under `lua/huey/`, and everything it does is
-  a function you can call (`:lua HueyProjects.pick()`).
+  a function you can call (`:lua HueyProjects.pick()`). Helpers they share
+  live under `lua/huey/internal/`: no setup, no global, no docs.
 - **Setup.** `setup()` creates a global named after the module
   (`HueyProjects`, `HueyTerm`, ...) and merges your options over the
   defaults documented as `config`, e.g. `:h HueyProjects.config`.

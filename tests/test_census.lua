@@ -1,5 +1,5 @@
--- 'huey.census' on its own: indexing a read, and one poll shared by every
--- watcher. `HueyAgents.list()` is stubbed, so no server is asked.
+-- 'huey.internal.census' on its own: indexing a read, and one poll shared by
+-- every watcher. `HueyAgents.list()` is stubbed, so no server is asked.
 -- 'tests/test_explorer.lua' covers the panes and statusline that watch it.
 local helpers = dofile('tests/helpers.lua')
 
@@ -44,7 +44,7 @@ local setup = function()
     end
     -- answers the oldest read still waiting
     _G.answer = function() table.remove(_G.waiting, 1)() end
-    _G.census = require('huey.census')
+    _G.census = require('huey.internal.census')
   ]],
     { root }
   )
