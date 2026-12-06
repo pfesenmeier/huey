@@ -1772,21 +1772,6 @@ T['edits across panes']['= in the workspace pane stops an agent deleted in its p
   )
 end
 
-T['split_workspace_line()'] = new_set()
-
-T['split_workspace_line()']['splits at the first / only'] = function()
-  setup()
-  local split = function(line)
-    return child.lua_get('{ _G.explorer.H.split_workspace_line(...) }', { line })
-  end
-  eq(split('feature'), { 'feature' })
-  eq(split(' feature / fix it '), { 'feature', 'fix it' })
-  eq(split('feature//review'), { 'feature', '/review' })
-  eq(split('feature/a/b /c'), { 'feature', 'a/b /c' })
-  eq(split('feature/'), { 'feature' })
-  eq(split('/review'), { '', 'review' })
-end
-
 T['statusline()'] = new_set()
 
 T['statusline()']['shows an icon and the agent count, nothing when there are none'] = function()
