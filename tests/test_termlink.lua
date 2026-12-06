@@ -164,9 +164,7 @@ end
 
 T['H.on_lines_change()'] = new_set({
   hooks = {
-    post_case = function()
-      H.high_water[777], H.repainting[777] = nil, nil
-    end,
+    post_case = function() H.bufs[777] = nil end,
   },
 })
 
@@ -174,14 +172,14 @@ T['H.on_lines_change()']['does not flag sequential appends'] = function()
   H.on_lines_change(777, 0, 5) -- first write, from an empty buffer
   H.on_lines_change(777, 5, 9) -- grows at the frontier
   H.on_lines_change(777, 9, 12)
-  eq(H.repainting[777], nil)
+  eq(H.bufs[777].repainting, nil)
 end
 
 T['H.on_lines_change()']['flags a redraw from the top of a populated buffer'] = function()
   H.on_lines_change(777, 0, 22) -- first paint fills the screen
-  eq(H.repainting[777], nil) -- ...and is not itself a repaint
+  eq(H.bufs[777].repainting, nil) -- ...and is not itself a repaint
   H.on_lines_change(777, 0, 22) -- coming back to row 0 is
-  eq(H.repainting[777], true)
+  eq(H.bufs[777].repainting, true)
 end
 
 T['H.on_lines_change()']['ignores a rewrite of the last line'] = function()
@@ -189,7 +187,7 @@ T['H.on_lines_change()']['ignores a rewrite of the last line'] = function()
   -- row 0, so it must not read as a repaint.
   H.on_lines_change(777, 0, 4)
   H.on_lines_change(777, 3, 4)
-  eq(H.repainting[777], nil)
+  eq(H.bufs[777].repainting, nil)
 end
 
 T['H.on_lines_change()']['ignores row 0 written again while it is the only row'] = function()
@@ -197,9 +195,9 @@ T['H.on_lines_change()']['ignores row 0 written again while it is the only row']
   -- delivers it, writes row 0 twice. That is output, not a redraw.
   H.on_lines_change(777, 0, 1)
   H.on_lines_change(777, 0, 1)
-  eq(H.repainting[777], nil)
+  eq(H.bufs[777].repainting, nil)
   H.on_lines_change(777, 0, 2) -- the line ends and the next begins
-  eq(H.repainting[777], nil)
+  eq(H.bufs[777].repainting, nil)
 end
 
 T['H.flush()'] = new_set()
@@ -216,24 +214,24 @@ T['H.flush()']['a repainter’s newer link replaces an older mark of its URI'] =
     false,
     { 'FILLER-ROW-XXX', 'see moving.lua tail' }
   )
-  H.repainting[buf] = true
+  H.state(buf).repainting = true
   local uri = 'file:///tmp/moving.lua'
-  H.ready[buf] = { { uri = uri, row = 0, col = 4, end_row = 0, end_col = 14 } }
+  H.state(buf).ready = { { uri = uri, row = 0, col = 4, end_row = 0, end_col = 14 } }
   H.flush(buf)
   eq(
-    vim.tbl_map(function(l) return l.text end, vim.tbl_values(H.links[buf])),
+    vim.tbl_map(function(l) return l.text end, vim.tbl_values(H.bufs[buf].links)),
     { 'ER-ROW-XXX' }
   )
 
-  H.ready[buf] = { { uri = uri, row = 1, col = 4, end_row = 1, end_col = 14 } }
+  H.state(buf).ready = { { uri = uri, row = 1, col = 4, end_row = 1, end_col = 14 } }
   H.flush(buf)
   eq(
-    vim.tbl_map(function(l) return l.text end, vim.tbl_values(H.links[buf])),
+    vim.tbl_map(function(l) return l.text end, vim.tbl_values(H.bufs[buf].links)),
     { 'moving.lua' }
   )
   eq(#vim.api.nvim_buf_get_extmarks(buf, H.ns, 0, -1, {}), 1)
 
-  H.repainting[buf], H.links[buf] = nil, nil
+  H.bufs[buf] = nil
   vim.api.nvim_buf_delete(buf, { force = true })
 end
 
@@ -242,13 +240,13 @@ T['H.flush()']['keeps both same-URI links of a sequential producer'] = function(
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'f.lua', '1:hello' })
   local uri = 'file:///tmp/f.lua#1'
-  H.ready[buf] = { { uri = uri, row = 0, col = 0, end_row = 0, end_col = 5 } }
+  H.state(buf).ready = { { uri = uri, row = 0, col = 0, end_row = 0, end_col = 5 } }
   H.flush(buf)
-  H.ready[buf] = { { uri = uri, row = 1, col = 0, end_row = 1, end_col = 1 } }
+  H.state(buf).ready = { { uri = uri, row = 1, col = 0, end_row = 1, end_col = 1 } }
   H.flush(buf)
-  eq(vim.tbl_count(H.links[buf]), 2)
+  eq(vim.tbl_count(H.bufs[buf].links), 2)
 
-  H.links[buf] = nil
+  H.bufs[buf] = nil
   vim.api.nvim_buf_delete(buf, { force = true })
 end
 
@@ -273,7 +271,9 @@ local start_term = function(cmd)
 end
 
 local n_links = function()
-  return child.lua_get('vim.tbl_count(_G.tl.H.links[_G.term_buf] or {})')
+  return child.lua_get(
+    'vim.tbl_count((_G.tl.H.bufs[_G.term_buf] or {}).links or {})'
+  )
 end
 
 --- Blocks until `pattern` shows up on the terminal's first line *and* the
@@ -287,7 +287,8 @@ local wait_for_links = function(pattern, n_expected)
     [[(vim.api.nvim_buf_get_lines(_G.term_buf, 0, 1, false)[1] or ''):find('%s')]]
   expect.equality(child.wait_for(text:format(pattern)), true)
 
-  local placed = 'vim.tbl_count(_G.tl.H.links[_G.term_buf] or {}) >= ' .. n_expected
+  local placed = 'vim.tbl_count((_G.tl.H.bufs[_G.term_buf] or {}).links or {}) >= '
+    .. n_expected
   expect.equality(child.wait_for(placed), true)
 end
 
@@ -377,7 +378,7 @@ T['terminal']['keeps both when the heading arrives in pieces'] = function()
   }, '; '))
   wait_for_links('f%.lua', 2)
   eq(n_links(), 2)
-  eq(child.lua_get('_G.tl.H.repainting[_G.term_buf]'), vim.NIL)
+  eq(child.lua_get('(_G.tl.H.bufs[_G.term_buf] or {}).repainting'), vim.NIL)
 end
 
 T['terminal']['keeps the newer link when the screen is repainted'] = function()
@@ -595,7 +596,9 @@ T['terminal']['never anchors a link to unrelated text while scrolling'] = functi
     true
   )
   expect.equality(
-    child.wait_for('vim.tbl_count(_G.tl.H.links[_G.term_buf] or {}) > 0'),
+    child.wait_for(
+      'vim.tbl_count((_G.tl.H.bufs[_G.term_buf] or {}).links or {}) > 0'
+    ),
     true
   )
   child.lua('vim.wait(400)')

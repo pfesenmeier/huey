@@ -119,44 +119,58 @@ local defaults = HueyTermLink.config
 H.opts = defaults
 H.ns = vim.api.nvim_create_namespace('HueyTermLink')
 
---- Half-open OSC 8 sequence per buffer, awaiting its closer.
---- @type table<integer, { uri: string, row: integer, col: integer }>
-H.pending = {}
-
---- @type table<integer, table<integer, { uri: string, text: string }>>
---- bufnr => extmark id => the link's URI and the text it was placed over
-H.links = {}
-
---- Closed links awaiting their text; see `H.flush`.
---- @type table<integer, { uri: string, row: integer, col: integer, end_row: integer, end_col: integer }[]>
-H.queued = {}
-
---- Links that were queued before the latest buffer sync, so the synced text is
---- the screen their coordinates referred to. Links closed after that sync stay
---- in `H.queued` for the next one: a flush scheduled by a sync can run after
---- later sequences arrive, and those must not be placed against the old text.
---- @type table<integer, table[]>
-H.ready = {}
-
---- @type table<integer, boolean> buffers with a flush already scheduled
-H.flush_scheduled = {}
-
---- Terminals seen to repaint, which forces same-URI deduping in `H.flush`. A
---- sequential producer -- rg, ls, grep -- only ever appends at the frontier, so
---- it stays absent and every link it emits is placed (rg's file heading and its
---- match line share a URI yet both are real). A TUI redraws from the top, which
---- `H.on_lines_change` catches. Sticky per buffer: once a terminal has
---- repainted, later sequential output there keeps deduping (a lost click, never
---- a wrong file), which in practice does not arise since TUIs get their own
---- terminal.
---- @type table<integer, boolean>
-H.repainting = {}
-
---- Highest row the buffer has ever populated, per buffer. A write starting
+--- What this module knows of each terminal, one record per buffer, so a
+--- wiped buffer is forgotten whole (see `H.state()`). Fields:
+---
+--- `pending` - half-open OSC 8 sequence, awaiting its closer.
+---
+--- `links` - extmark id => the link's URI and the text it was placed over.
+---
+--- `queued` - closed links awaiting their text; see `H.flush`.
+---
+--- `ready` - links that were queued before the latest buffer sync, so the
+--- synced text is the screen their coordinates referred to. Links closed after
+--- that sync stay in `queued` for the next one: a flush scheduled by a sync can
+--- run after later sequences arrive, and those must not be placed against the
+--- old text.
+---
+--- `flush_scheduled` - a flush is already scheduled.
+---
+--- `repainting` - the terminal was seen to repaint, which forces same-URI
+--- deduping in `H.flush`. A sequential producer -- rg, ls, grep -- only ever
+--- appends at the frontier, so it stays unset and every link it emits is placed
+--- (rg's file heading and its match line share a URI yet both are real). A TUI
+--- redraws from the top, which `H.on_lines_change` catches. Sticky: once a
+--- terminal has repainted, later sequential output there keeps deduping (a lost
+--- click, never a wrong file), which in practice does not arise since TUIs get
+--- their own terminal.
+---
+--- `high_water` - highest row the buffer has ever populated. A write starting
 --- at row 0 once a later row exists is a top-of-screen redraw, not an append
 --- -- see `H.on_lines_change`.
---- @type table<integer, integer>
-H.high_water = {}
+--- @class huey.TermLinkState
+--- @field pending { uri: string, row: integer, col: integer }?
+--- @field links table<integer, { uri: string, text: string }>
+--- @field queued { uri: string, row: integer, col: integer, end_row: integer, end_col: integer }[]?
+--- @field ready table[]?
+--- @field flush_scheduled boolean?
+--- @field repainting boolean?
+--- @field high_water integer
+
+--- @type table<integer, huey.TermLinkState>
+H.bufs = {}
+
+--- The state of terminal `buf`, created empty on first use.
+--- @param buf integer
+--- @return huey.TermLinkState
+H.state = function(buf)
+  local st = H.bufs[buf]
+  if not st then
+    st = { links = {}, high_water = 0 }
+    H.bufs[buf] = st
+  end
+  return st
+end
 
 --- Splits an OSC 8 sequence into its params and URI.
 --- The grammar is `OSC 8 ; params ; URI`; params is empty in practice but is
@@ -227,7 +241,8 @@ end
 --- @param id integer
 H.forget = function(buf, id)
   pcall(vim.api.nvim_buf_del_extmark, buf, H.ns, id)
-  if H.links[buf] then H.links[buf][id] = nil end
+  local st = H.bufs[buf]
+  if st then st.links[id] = nil end
 end
 
 --- Byte offset (0-based) of screen-cell column `cell` in `line`, or nil if the
@@ -256,10 +271,11 @@ end
 
 --- @param buf integer
 H.schedule_flush = function(buf)
-  if H.flush_scheduled[buf] then return end
-  H.flush_scheduled[buf] = true
+  local st = H.state(buf)
+  if st.flush_scheduled then return end
+  st.flush_scheduled = true
   vim.schedule(function()
-    H.flush_scheduled[buf] = nil
+    st.flush_scheduled = nil
     H.flush(buf)
   end)
 end
@@ -281,7 +297,7 @@ end
 --- yet sit in different columns and coexist. Keying on URI *and column span*
 --- keeps those two while still collapsing a scrolling redraw, whose columns are
 --- identical every frame. `uri_only` is the stronger fold, used once a terminal
---- is known to repaint (`H.repainting`), where even a horizontally reflowed link
+--- is known to repaint (`repainting` in `H.bufs`), where even a horizontally reflowed link
 --- must collapse.
 ---
 --- Anything ambiguous is dropped: a missing link costs a click, a link anchored
@@ -320,15 +336,16 @@ end
 --- by definition matched against a later frame.
 --- @param buf integer
 H.flush = function(buf)
-  local queue = H.ready[buf]
-  H.ready[buf] = nil
+  local st = H.bufs[buf]
+  local queue = st and st.ready
   if not queue then return end
+  st.ready = nil
   if not vim.api.nvim_buf_is_valid(buf) then return end
 
   -- Fold repeats down to the frame the buffer actually shows. A known repainter
   -- folds by URI alone; otherwise by URI and column span, which keeps rg's file
   -- heading alongside its same-URI match line while still collapsing a redraw.
-  for _, link in ipairs(H.latest_frame(queue, H.repainting[buf])) do
+  for _, link in ipairs(H.latest_frame(queue, st.repainting)) do
     -- The queued coordinates are screen cells; resolve them against the synced
     -- line to bytes. A nil means the line has not reached that cell yet, so the
     -- link text is not here -- same "not placeable against this sync" drop the
@@ -345,8 +362,8 @@ H.flush = function(buf)
       -- frame left for this URI is out of date now, and may sit on other
       -- text: a sync can land mid-frame, after the next frame has overwritten
       -- the row an older link was queued for.
-      if H.repainting[buf] then
-        for id, old in pairs(H.links[buf] or {}) do
+      if st.repainting then
+        for id, old in pairs(st.links) do
           if old.uri == link.uri then H.forget(buf, id) end
         end
       end
@@ -376,9 +393,8 @@ H.flush = function(buf)
         invalidate = true,
         undo_restore = false,
       })
-      H.links[buf] = H.links[buf] or {}
       -- The text is the staleness key: see `H.link_at`.
-      H.links[buf][id] = {
+      st.links[id] = {
         uri = link.uri,
         text = table.concat(
           vim.api.nvim_buf_get_text(buf, link.row, scol, link.end_row, ecol, {}),
@@ -392,21 +408,21 @@ end
 --- @param buf integer
 --- @param cursor integer[] (1,0)-indexed, buffer-relative
 H.close_link = function(buf, cursor)
-  local pending = H.pending[buf]
-  H.pending[buf] = nil
+  local st = H.state(buf)
+  local pending = st.pending
+  st.pending = nil
   if not pending then return end
 
   -- The text this range describes has not been synced into the buffer yet, so
   -- the extmark cannot be placed here; `H.flush` does it once it is.
-  local queue = H.queued[buf] or {}
-  table.insert(queue, {
+  st.queued = st.queued or {}
+  table.insert(st.queued, {
     uri = pending.uri,
     row = pending.row,
     col = pending.col,
     end_row = cursor[1] - 1,
     end_col = cursor[2],
   })
-  H.queued[buf] = queue
 end
 
 --- @param ev table 'TermRequest' event
@@ -419,7 +435,7 @@ H.on_term_request = function(ev)
   -- ":h TermRequest": the line may be <= 0 once it has scrolled out of the
   -- buffer, in which case there is nothing left to anchor to.
   if not cursor or cursor[1] <= 0 then
-    H.pending[ev.buf] = nil
+    if H.bufs[ev.buf] then H.bufs[ev.buf].pending = nil end
     return
   end
 
@@ -427,7 +443,7 @@ H.on_term_request = function(ev)
     H.close_link(ev.buf, cursor)
   else
     -- An unclosed link is abandoned rather than stretched to the next closer.
-    H.pending[ev.buf] = { uri = uri, row = cursor[1] - 1, col = cursor[2] }
+    H.state(ev.buf).pending = { uri = uri, row = cursor[1] - 1, col = cursor[2] }
   end
 end
 
@@ -437,8 +453,8 @@ end
 --- @param col integer 0-based byte offset
 --- @return string?
 H.link_at = function(buf, row, col)
-  local links = H.links[buf]
-  if not links then return nil end
+  local links = H.bufs[buf] and H.bufs[buf].links
+  if not links or next(links) == nil then return nil end
 
   local marks = vim.api.nvim_buf_get_extmarks(
     buf,
@@ -591,12 +607,9 @@ H.on_lines_change = function(buf, firstline, new_lastline)
   -- Only once a later row exists: row 0 written again while it is still the
   -- last row is the line being written, its text arriving in pieces, as a
   -- slow or chunked pty delivers it.
-  if firstline == 0 and (H.high_water[buf] or 0) > 1 then
-    H.repainting[buf] = true
-  end
-  if new_lastline > (H.high_water[buf] or 0) then
-    H.high_water[buf] = new_lastline
-  end
+  local st = H.state(buf)
+  if firstline == 0 and st.high_water > 1 then st.repainting = true end
+  if new_lastline > st.high_water then st.high_water = new_lastline end
 end
 
 --- @param buf integer
@@ -609,9 +622,10 @@ H.on_term_open = function(buf)
   vim.api.nvim_buf_attach(buf, false, {
     on_lines = function(_, _, _, firstline, _, new_lastline)
       H.on_lines_change(buf, firstline, new_lastline)
-      if H.queued[buf] then
-        H.ready[buf] = vim.list_extend(H.ready[buf] or {}, H.queued[buf])
-        H.queued[buf] = nil
+      local st = H.state(buf)
+      if st.queued then
+        st.ready = vim.list_extend(st.ready or {}, st.queued)
+        st.queued = nil
         H.schedule_flush(buf)
       end
     end,
@@ -679,15 +693,7 @@ H.create_autocmds = function()
   vim.api.nvim_create_autocmd('BufWipeout', {
     group = gr,
     desc = 'Forget links of a wiped terminal',
-    callback = function(ev)
-      H.pending[ev.buf] = nil
-      H.queued[ev.buf] = nil
-      H.ready[ev.buf] = nil
-      H.flush_scheduled[ev.buf] = nil
-      H.links[ev.buf] = nil
-      H.repainting[ev.buf] = nil
-      H.high_water[ev.buf] = nil
-    end,
+    callback = function(ev) H.bufs[ev.buf] = nil end,
   })
 end
 

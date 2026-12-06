@@ -95,17 +95,39 @@ local Status = require('huey.status')
 --- @field started integer epoch seconds of the first status
 --- @field changed integer epoch seconds the state last changed
 
---- @type table<integer, huey.Status> bufnr => status
-local bufstatuses = {}
+--- What this module knows of one terminal. Dropped whole when the buffer is
+--- wiped, so a reused number starts clean.
+--- @class huey.TermState
+--- @field status huey.Status? latest status; nil once cleared
+--- @field first_seen integer? when it first reported, kept across clears
+--- @field agent true? it has reported and is still running
+--- @field native true? its statuses arrive as OSC 7501, so reports are ignored
 
---- @type table<integer, integer> bufnr => when it first reported, kept across clears
-local first_seen = {}
+--- @type table<integer, huey.TermState> bufnr => state
+H.bufs = {}
 
---- @type table<integer, true> terminals that have reported and are still running
-local agents = {}
+--- The state of terminal `buf`, created empty on first use.
+--- @param buf integer
+--- @return huey.TermState
+H.state = function(buf)
+  H.bufs[buf] = H.bufs[buf] or {}
+  return H.bufs[buf]
+end
 
---- @type table<integer, true> terminals whose statuses arrive as OSC 7501, so reports are ignored
-local native = {}
+--- Status of terminal `buf`, or nil.
+--- @param buf integer
+--- @return huey.Status?
+H.status_of = function(buf) return H.bufs[buf] and H.bufs[buf].status end
+
+--- Every status, by buffer.
+--- @return table<integer, huey.Status>
+H.all_statuses = function()
+  local out = {}
+  for buf, st in pairs(H.bufs) do
+    out[buf] = st.status
+  end
+  return out
+end
 
 local probe_reply = '\27]7501;?\27\\'
 
@@ -209,8 +231,9 @@ end
 --- @return boolean
 H.update = function(buf, parsed)
   local now = os.time()
-  local prev = bufstatuses[buf]
-  first_seen[buf] = first_seen[buf] or now
+  local st = H.state(buf)
+  local prev = st.status
+  st.first_seen = st.first_seen or now
 
   local status = {
     state = parsed.state,
@@ -220,10 +243,10 @@ H.update = function(buf, parsed)
     title = parsed.title or (prev and prev.title),
     msg = parsed.msg,
     app = parsed.app,
-    started = first_seen[buf],
+    started = st.first_seen,
     changed = (prev and prev.state == parsed.state) and prev.changed or now,
   }
-  bufstatuses[buf] = status
+  st.status = status
 
   return not (prev and vim.deep_equal(prev, status))
 end
@@ -231,7 +254,7 @@ end
 ---@param buf integer
 ---@return string|nil
 HueyTerm.get_icon = function(buf)
-  local status = bufstatuses[buf]
+  local status = H.status_of(buf)
   if not status then return nil end
   return Status.icon(status.state, status.progress)
 end
@@ -240,27 +263,30 @@ end
 --- changing it changes nothing here.
 ---@param buf integer
 ---@return huey.Status?
-HueyTerm.get_status = function(buf) return vim.deepcopy(bufstatuses[buf]) end
+HueyTerm.get_status = function(buf) return vim.deepcopy(H.status_of(buf)) end
 
 --- Every terminal buffer with a status. A copy, as |HueyTerm.get_status()|.
 ---@return table<integer, huey.Status>
-HueyTerm.statuses = function() return vim.deepcopy(bufstatuses) end
+HueyTerm.statuses = function() return vim.deepcopy(H.all_statuses()) end
 
 --- True for a running terminal that has reported a status, even when it has no
 --- status right now (e.g. one that sent state=clear).
 ---@param buf number
 ---@return boolean
-HueyTerm.is_agent = function(buf) return agents[buf] == true end
+HueyTerm.is_agent = function(buf)
+  return H.bufs[buf] ~= nil and H.bufs[buf].agent == true
+end
 
 --- Stores `parsed` as `buf`'s status and tells the tabline and the outer
 --- terminal.
 --- @param buf integer
 --- @param parsed table from H.parse_status
 H.apply = function(buf, parsed)
-  agents[buf] = true
+  local st = H.state(buf)
+  st.agent = true
   if parsed.state == 'clear' then
-    if not bufstatuses[buf] then return end
-    bufstatuses[buf] = nil
+    if not st.status then return end
+    st.status = nil
   elseif not H.update(buf, parsed) then
     return
   end
@@ -268,7 +294,7 @@ H.apply = function(buf, parsed)
   vim.cmd.redrawtabline()
   H.forward_status()
 
-  local status = bufstatuses[buf]
+  local status = st.status
   if status then H.notify(buf, status) end
   vim.api.nvim_exec_autocmds('User', {
     pattern = 'HueyTermStatus',
@@ -287,11 +313,13 @@ HueyTerm.report_buf = function(buf, record)
   if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= 'terminal' then
     return false
   end
-  if native[buf] then return false end
+  if H.bufs[buf] and H.bufs[buf].native then return false end
 
   H.apply(buf, H.from_record(record))
   -- an agent is a running terminal, and this one may already have exited
-  if vim.fn.jobwait({ vim.bo[buf].channel }, 0)[1] ~= -1 then agents[buf] = nil end
+  if vim.fn.jobwait({ vim.bo[buf].channel }, 0)[1] ~= -1 then
+    H.bufs[buf].agent = nil
+  end
   return true
 end
 
@@ -329,7 +357,7 @@ H.create_autocmds = function()
       -- sub-records (e.g. sub-agents) are not shown yet
       if parsed.id then return end
 
-      native[buf] = true
+      H.state(buf).native = true
       H.apply(buf, parsed)
     end,
   })
@@ -338,14 +366,15 @@ H.create_autocmds = function()
     group = gr,
     desc = 'Drop statuses a dead process can no longer hold',
     callback = function(ev)
-      agents[ev.buf] = nil
-      native[ev.buf] = nil
-      local status = bufstatuses[ev.buf]
+      local st = H.bufs[ev.buf]
+      if not st then return end
+      st.agent, st.native = nil, nil
+      local status = st.status
       if not status then return end
 
       -- keep outcomes (done, error) until the buffer is wiped
       if status.state ~= 'done' and status.state ~= 'error' then
-        bufstatuses[ev.buf] = nil
+        st.status = nil
         vim.cmd.redrawtabline()
         H.forward_status()
       end
@@ -362,12 +391,9 @@ H.create_autocmds = function()
     group = gr,
     desc = 'Forget a wiped buffer so a reused number starts clean',
     callback = function(ev)
-      local had = bufstatuses[ev.buf] or agents[ev.buf]
-      bufstatuses[ev.buf] = nil
-      first_seen[ev.buf] = nil
-      agents[ev.buf] = nil
-      native[ev.buf] = nil
-      if had then H.forward_status() end
+      local st = H.bufs[ev.buf]
+      H.bufs[ev.buf] = nil
+      if st and (st.status or st.agent) then H.forward_status() end
     end,
   })
 end
@@ -393,7 +419,7 @@ end
 --- |HueyTerm.get_status()|.
 --- @return huey.Status|nil
 HueyTerm.get_editor_icon = function()
-  local values = vim.tbl_values(bufstatuses)
+  local values = vim.tbl_values(H.all_statuses())
 
   table.sort(values, H.sort_status)
 
