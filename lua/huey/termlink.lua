@@ -153,8 +153,8 @@ H.flush_scheduled = {}
 H.repainting = {}
 
 --- Highest row the buffer has ever populated, per buffer. A write starting
---- above row 0 while this is already past 0 is a top-of-screen redraw, not an
---- append -- see `H.on_lines_change`.
+--- at row 0 once a later row exists is a top-of-screen redraw, not an append
+--- -- see `H.on_lines_change`.
 --- @type table<integer, integer>
 H.high_water = {}
 
@@ -341,6 +341,16 @@ H.flush = function(buf)
     local ecol = end_line and H.cell_to_byte(end_line, link.end_col)
 
     if scol and ecol then
+      -- A repainter re-emits its links every frame, so a mark an earlier
+      -- frame left for this URI is out of date now, and may sit on other
+      -- text: a sync can land mid-frame, after the next frame has overwritten
+      -- the row an older link was queued for.
+      if H.repainting[buf] then
+        for id, old in pairs(H.links[buf] or {}) do
+          if old.uri == link.uri then H.forget(buf, id) end
+        end
+      end
+
       -- A redrawn frame re-emits the same link at the same spot; without this
       -- every repaint would leave another mark behind.
       for _, old in
@@ -402,7 +412,7 @@ end
 --- @param ev table 'TermRequest' event
 H.on_term_request = function(ev)
   local _, uri = H.parse_osc8(ev.data.sequence)
-  -- Not OSC 8: leave it to the OSC 7 / OSC 9;4 handlers in 'huey/term.lua'.
+  -- Not OSC 8: someone else's, e.g. OSC 7501 for 'huey.term'.
   if not uri then return end
 
   local cursor = ev.data.cursor
@@ -578,7 +588,10 @@ end
 --- @param firstline integer 0-based first changed row
 --- @param new_lastline integer 0-based row past the last changed row
 H.on_lines_change = function(buf, firstline, new_lastline)
-  if firstline == 0 and (H.high_water[buf] or 0) > 0 then
+  -- Only once a later row exists: row 0 written again while it is still the
+  -- last row is the line being written, its text arriving in pieces, as a
+  -- slow or chunked pty delivers it.
+  if firstline == 0 and (H.high_water[buf] or 0) > 1 then
     H.repainting[buf] = true
   end
   if new_lastline > (H.high_water[buf] or 0) then

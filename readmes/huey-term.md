@@ -20,7 +20,8 @@ page for installation, dependencies and common design principles.
 - Notifies when an agent is done, errors, or needs input, with what it is
   blocked on.
 - Tells your terminal emulator the most urgent status of all terminals, so
-  its tab can show it.
+  its tab can show it: those of the nvim your UI is attached to. After
+  `:connect` to another, the tab shows that one's.
 - Fires `User HueyTermStatus` with `{ buf, status }` on every change, and lets
   a task runner that owns a terminal report for it with
   `HueyTerm.report_buf()`.

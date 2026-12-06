@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### huey.term
+
+- No longer follows OSC 7: a terminal's `cd` doesn't change the window's
+  directory with `:lcd`, and `b:osc7_dir` is no longer set. That has nothing
+  to do with agent status, was undocumented, and broke on folders whose
+  names need escaping, such as ones with spaces. To keep it, copy the
+  snippet in `:help terminal-osc7` into your config.
+- When your UI moves to an nvim with `:connect`, that nvim tells your
+  terminal emulator its own agent status at once. Before, the tab kept the
+  status of the nvim the UI came from until something changed.
+- `get_status()`, `statuses()` and `get_editor_icon()` return copies, so a
+  caller can no longer change the module's own records by accident.
+- nvim-run's terminals are recognised by the `b:nvim_run` it sets on them,
+  as `huey.agents` already did, rather than by the `app` they report, so
+  they never notify even before they report.
+
+### huey.termlink
+
+- Output whose first line arrives in pieces, as a macOS pty may deliver it,
+  no longer counts as a repaint. It did, and from then on links sharing a
+  URI were merged: rg's file heading lost its link to the match line below.
+- In a terminal that repaints, as Claude Code's does, a link from an older
+  frame could stay on whatever text later took its place, so a click there
+  opened that link's file. A newer frame's link now replaces every older
+  mark of its URI.
+
 ### huey.projects
 
 - New commands, so projects and workspaces can be managed without
