@@ -156,7 +156,6 @@ H.ns = vim.api.nvim_create_namespace('HueyTermLink')
 --- @field flush_scheduled boolean?
 --- @field repainting boolean?
 --- @field high_water integer
-
 --- @type table<integer, huey.TermLinkState>
 H.bufs = {}
 

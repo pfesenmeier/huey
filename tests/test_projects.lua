@@ -296,10 +296,12 @@ end
 
 T['M.current()']['resolves cwd to its project'] = function()
   local root = setup_ws({}, 'gamma')
-  eq(
-    child.lua_get('_G.projects.current()'),
-    { index = 3, name = 'gamma', path = root .. '/gamma' }
-  )
+  eq(child.lua_get('_G.projects.current()'), {
+    index = 3,
+    name = 'gamma',
+    path = root .. '/gamma',
+    addr = root .. '/servers/gamma/default.sock',
+  })
 end
 
 T['M.current()']['is nil outside any project'] = function()
@@ -933,11 +935,29 @@ T['git']['workspaces() lists the worktrees, default first'] = function()
   local root, repo = setup_git()
   -- git reports resolved paths, and the temp dir may sit under a symlink
   root = vim.uv.fs_realpath(root)
-  eq(child.lua_get([[_G.projects.workspaces('alpha')]]), {
-    { name = 'default', path = repo },
-    { name = 'one', path = root .. '/workspaces/alpha/one' },
-    { name = 'two', path = root .. '/workspaces/alpha/two' },
+  local got = child.lua_get([[vim.tbl_map(function(w)
+    return { name = w.name, path = w.path, label = w.label, project = w.project }
+  end, _G.projects.workspaces('alpha'))]])
+  eq(got, {
+    { name = 'default', path = repo, label = 'alpha', project = 'alpha' },
+    {
+      name = 'one',
+      path = root .. '/workspaces/alpha/one',
+      label = 'alpha/one',
+      project = 'alpha',
+    },
+    {
+      name = 'two',
+      path = root .. '/workspaces/alpha/two',
+      label = 'alpha/two',
+      project = 'alpha',
+    },
   })
+  -- each knows its server's address, running or not
+  eq(
+    child.lua_get([[_G.projects.workspaces('alpha')[2].addr]]),
+    child.lua_get([[_G.projects.H.sock_for('alpha', 'one')]])
+  )
 end
 
 T['git']['add_workspace() makes a worktree on a new branch'] = function()

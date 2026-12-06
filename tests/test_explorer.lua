@@ -571,11 +571,17 @@ local setup_agents = function(agents, answer)
       local name, ws = label:match('^([^/]+)/(.+)$')
       return { project = name or label, workspace = ws or 'default', addr = 'sock:' .. label, label = label }
     end
+    -- fixtures give the status fields flat, as they read best; agents nest them
+    local status_keys = { 'state', 'kind', 'progress', 'msg', 'app', 'started', 'changed' }
     local rows = function(label)
-      return vim.tbl_map(
-        function(g) return vim.tbl_extend('force', g, { server = server(label) }) end,
-        _G.agents[label] or {}
-      )
+      return vim.tbl_map(function(g)
+        local row = { server = server(label), bufnr = g.bufnr, icon = g.icon, text = g.text, prompt = g.prompt }
+        if g.state then
+          row.status = {}
+          for _, k in ipairs(status_keys) do row.status[k] = g[k] end
+        end
+        return row
+      end, _G.agents[label] or {})
     end
     -- starts no server: the address names the workspace
     projects.ensure = function(name, ws) return 'sock:' .. projects.label(name, ws) end

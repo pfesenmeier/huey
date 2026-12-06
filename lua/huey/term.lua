@@ -102,7 +102,6 @@ local Status = require('huey.status')
 --- @field first_seen integer? when it first reported, kept across clears
 --- @field agent true? it has reported and is still running
 --- @field native true? its statuses arrive as OSC 7501, so reports are ignored
-
 --- @type table<integer, huey.TermState> bufnr => state
 H.bufs = {}
 

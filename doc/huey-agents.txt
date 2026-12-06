@@ -130,17 +130,11 @@ Class ~
 Fields ~
 {server} `(huey.Server)` the server its terminal is in, as `servers` gave it
 {bufnr} `(integer)` terminal buffer in that server
-{icon} `(string)`
+{icon} `(string)` its state's icon, `·` when it has none
 {text} `(string)` what it says it is working on, else its prompt
 {prompt} `(string?)` what |HueyAgents.add()| started it with
-{app} `(string?)` who reports its status, e.g. `claude-code`
-{state} `(string?)` idle | working | done | blocked | error; nil before
-  its first status or once it clears it
-{kind} `(string?)` permission | question | auth, when blocked
-{progress} `(integer?)` 0-100, when working
-{msg} `(string?)` why it is blocked
-{started} `(integer?)` epoch seconds of its first status
-{changed} `(integer?)` epoch seconds its state last changed
+{status} `(huey.Status?)` what it last reported through |huey.term|; nil
+  before its first status or once it clears it. See |HueyTerm.get_status()|.
 
 ------------------------------------------------------------------------------
                                                           *HueyAgents.servers()*
@@ -159,11 +153,16 @@ not answer within 2 seconds is left out.
 
 With `on_done`, returns at once and passes the agents to it later, for
 polling in the background. Without, waits and returns them.
+
+Also gives the addresses of the servers that answered, as a set: one that
+did not is not running, or hung.
 Parameters ~
-{on_done} `(fun(agents: huey.Agent[])?)`
+{on_done} `(fun(agents: huey.Agent[], answered: table<string, true>)?)`
 {servers} `(huey.Server[]?)` where to look, instead of |HueyAgents.servers()|
 Return ~
 `(huey.Agent[])` `(optional)`
+Return ~
+`(table<string, true>?)` answered
 
 ------------------------------------------------------------------------------
                                                               *HueyAgents.add()*

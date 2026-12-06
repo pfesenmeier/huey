@@ -485,7 +485,7 @@ end
 H.counts = function(agents)
   local counts = {}
   for _, g in ipairs(agents) do
-    local state = g.state or 'idle'
+    local state = g.status and g.status.state or 'idle'
     counts[state] = (counts[state] or 0) + 1
   end
   return counts
@@ -1076,14 +1076,17 @@ end
 --- @param now integer epoch seconds
 --- @return [string, string][] chunks
 H.agent_columns = function(g, widths, now)
-  local hl = status.hl[g.state] or 'Comment'
+  local st = g.status
+  local hl = st and status.hl[st.state] or 'Comment'
   local chunks = { { g.icon .. ' ', hl } }
   if widths.state > 0 then
-    local state = g.state and status.state(g) or ''
+    local state = st and status.state(st) or ''
     local since = function(t) return ('%3s'):format(t and status.ago(now - t) or '') end
     chunks[#chunks + 1] = { status.pad(state, widths.state) .. ' ', hl }
-    chunks[#chunks + 1] =
-      { since(g.changed) .. ' ' .. since(g.started) .. '  ', 'Comment' }
+    chunks[#chunks + 1] = {
+      since(st and st.changed) .. ' ' .. since(st and st.started) .. '  ',
+      'Comment',
+    }
   end
   if widths.workspace then
     local label = g.server.label
@@ -1097,8 +1100,9 @@ end
 --- @param g huey.Agent
 --- @return string
 H.blocked_msg = function(g)
-  if g.state ~= 'blocked' or not g.msg then return '' end
-  return (g.msg:gsub('%c', ' '))
+  local st = g.status
+  if not st or st.state ~= 'blocked' or not st.msg then return '' end
+  return (st.msg:gsub('%c', ' '))
 end
 
 --- Columns shown after an agent's line: why it is blocked, then the prompt it
@@ -1145,7 +1149,9 @@ H.render_agents = function()
     g.line = H.truncate(g.text, agent_max_width)
     widths.line = math.max(widths.line, vim.fn.strdisplaywidth(g.line))
     widths.msg = math.max(widths.msg, vim.fn.strdisplaywidth(H.blocked_msg(g)))
-    if g.state then widths.state = math.max(widths.state, #status.state(g)) end
+    if g.status then
+      widths.state = math.max(widths.state, #status.state(g.status))
+    end
     if widths.workspace then
       widths.workspace =
         math.max(widths.workspace, vim.fn.strdisplaywidth(g.server.label))
