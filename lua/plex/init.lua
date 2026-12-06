@@ -1,108 +1,108 @@
---- *huey* Manage agents, workspaces and nvim servers
---- *Huey*
+--- *plex* Manage agents, workspaces and nvim servers
+--- *Plex*
 ---
 --- MIT License Copyright (c) 2026 Paul Fesenmeier
 ---
 --- ==============================================================================
 ---
---- Huey runs coding agents side by side, each in its own jj workspace or git
+--- Plex runs coding agents side by side, each in its own jj workspace or git
 --- worktree, and keeps you aware of all of them from one nvim.
 --- Every workspace gets its own headless nvim server; your UI moves between
 --- them with the built-in `:connect`.
 ---
---- Huey is a collection of independent modules, in the style of 'mini.nvim'.
+--- Plex is a collection of independent modules, in the style of 'mini.nvim'.
 --- Each one is set up on its own, and none creates global mappings.
 ---
---- Any agent works, one at a time. Huey starts the one `agent_cmd` names
---- (Claude Code by default, see |HueyAgents.config|), and shows its state
+--- Any agent works, one at a time. Plex starts the one `agent_cmd` names
+--- (Claude Code by default, see |PlexAgents.config|), and shows its state
 --- when it reports it through the agent status protocol, OSC 7501
---- (|HueyTerm-protocol|).
+--- (|PlexTerm-protocol|).
 ---
 --- Not supported on Windows. Agent status travels as OSC 7501 through the
 --- terminal, and ConPTY, which nvim's terminal runs on there, drops it.
 ---
 --- Table of contents:
 ---@toc
----@tag huey-intro
+---@tag plex-intro
 
 --- # Modules ~
 ---
---- - |huey.projects| - one nvim server per workspace of each project, moved
+--- - |plex.projects| - one nvim server per workspace of each project, moved
 ---   between with `:connect`. Creates and removes workspaces. The workspace
 ---   module.
---- - |huey.agents|   - starts, lists and stops agents in nvim servers: those
----   of |huey.projects|, or this nvim alone. The agent module.
---- - |huey.explorer| - floating panes of projects, workspaces and agents,
+--- - |plex.agents|   - starts, lists and stops agents in nvim servers: those
+---   of |plex.projects|, or this nvim alone. The agent module.
+--- - |plex.explorer| - floating panes of projects, workspaces and agents,
 ---   edited like 'mini.files'. Shows what every agent in every server is doing.
---- - |huey.term|     - agent status from OSC 7501 in terminal buffers, for the
+--- - |plex.term|     - agent status from OSC 7501 in terminal buffers, for the
 ---   tabline and notifications.
---- - |huey.termlink| - clickable OSC 8 links in terminal buffers.
+--- - |plex.termlink| - clickable OSC 8 links in terminal buffers.
 ---
 --- # Dependencies ~
 ---
 --- Needs Neovim 0.12 or later, for `:connect`. Needs no other plugin.
 ---
 --- Between modules:
---- - |huey.agents| lists the servers of |huey.projects| when it is set up,
+--- - |plex.agents| lists the servers of |plex.projects| when it is set up,
 ---   and this nvim alone otherwise.
---- - |huey.explorer| requires |huey.projects| and |huey.agents|.
---- - |huey.agents| and |huey.explorer| show an agent's state only when
----   |huey.term| is set up in the server it runs in.
---- - |huey.agents|, |huey.term| and |huey.termlink| need no other huey
+--- - |plex.explorer| requires |plex.projects| and |plex.agents|.
+--- - |plex.agents| and |plex.explorer| show an agent's state only when
+---   |plex.term| is set up in the server it runs in.
+--- - |plex.agents|, |plex.term| and |plex.termlink| need no other plex
 ---   module.
 ---
 --- Optional:
---- - 'mini.pick' - used by the pickers of |huey.projects| when set up;
+--- - 'mini.pick' - used by the pickers of |plex.projects| when set up;
 ---   |vim.ui.select()| otherwise.
 --- - `jj` or `git` - workspaces. Without either a project is only its
 ---   `default` workspace.
---- - `fd` - the folder list of |HueyProjects.pick_add()|.
+--- - `fd` - the folder list of |PlexProjects.pick_add()|.
 --- - `jjui` or `lazygit` - `J` in the explorer.
----@tag huey-modules
+---@tag plex-modules
 ---@toc_entry Modules and dependencies
 
 --- # Installation ~
 ---
 --- With |vim.pack|: >lua
----   vim.pack.add({ 'https://github.com/pfesenmeier/huey.nvim' })
+---   vim.pack.add({ 'https://github.com/pfesenmeier/plex.nvim' })
 --- <
 --- With 'mini.deps': >lua
----   MiniDeps.add('pfesenmeier/huey.nvim')
+---   MiniDeps.add('pfesenmeier/plex.nvim')
 --- <
 --- With 'folke/lazy.nvim': >lua
----   { 'pfesenmeier/huey.nvim', lazy = false }
+---   { 'pfesenmeier/plex.nvim', lazy = false }
 --- <
 --- Then set up the modules you want: >lua
----   require('huey.projects').setup()
----   require('huey.term').setup()
----   require('huey.termlink').setup()
+---   require('plex.projects').setup()
+---   require('plex.term').setup()
+---   require('plex.termlink').setup()
 ---
----   local explorer = require('huey.explorer')
+---   local explorer = require('plex.explorer')
 ---   vim.keymap.set('n', '<Leader>ep', explorer.open, { desc = 'Projects' })
 ---   vim.keymap.set('n', '<Leader>ew', explorer.open_workspaces, { desc = 'Workspaces' })
 ---   vim.keymap.set('n', '<Leader>ea', explorer.open_agents, { desc = 'Agents' })
 --- <
---- Then add a project with `:HueyProjectAdd`.
+--- Then add a project with `:PlexProjectAdd`.
 ---
---- Set up |huey.projects| and |huey.term| in your config itself, not
+--- Set up |plex.projects| and |plex.term| in your config itself, not
 --- lazily: every project server loads the same config, and it needs them to
 --- report and find agents.
----@tag huey-installation
+---@tag plex-installation
 ---@toc_entry Installation
 
 --- # General principles ~
 ---
---- Design. Each module is a single file under `lua/huey/`, independent of the
---- others except where |huey-modules| says so. Everything a module does
+--- Design. Each module is a single file under `lua/plex/`, independent of the
+--- others except where |plex-modules| says so. Everything a module does
 --- outside its setup happens through its functions, so it can be scripted.
 ---
 --- Setup. A module with a setup creates a global table named after it
---- (`HueyProjects`, `HueyTerm`, ...) holding its functions, as 'mini.nvim'
---- modules do, so `:lua HueyProjects.pick()` works.
+--- (`PlexProjects`, `PlexTerm`, ...) holding its functions, as 'mini.nvim'
+--- modules do, so `:lua PlexProjects.pick()` works.
 ---
 --- Configuration. A module with options takes them as the table passed to
 --- `setup()`, merged over its defaults, which are documented as `config`
---- (e.g. |HueyProjects.config|). After setup `config` holds the result.
+--- (e.g. |PlexProjects.config|). After setup `config` holds the result.
 ---
 --- Mappings. No module creates global mappings; each documents suggested
 --- ones. Buffer-local mappings in a module's own buffers (the explorer, and
@@ -113,9 +113,9 @@
 ---
 --- Servers. Many nvim processes run the same config: your UI and one server
 --- per workspace. Modules find each other through sockets in one directory,
---- and talk over msgpack-RPC. See |HueyExplorer-architecture|.
----@tag huey-principles
+--- and talk over msgpack-RPC. See |PlexExplorer-architecture|.
+---@tag plex-principles
 ---@toc_entry General principles
 
--- This file only holds the docs for 'doc/huey.txt'
+-- This file only holds the docs for 'doc/plex.txt'
 return {}

@@ -1,4 +1,4 @@
--- Each module must load and set up on its own: no other huey module set up,
+-- Each module must load and set up on its own: no other plex module set up,
 -- and no 'mini.nvim' on 'runtimepath'.
 local helpers = dofile('tests/helpers.lua')
 
@@ -23,27 +23,27 @@ T['sets up alone'] = new_set({
 
 T['sets up alone']['without other modules'] = function(name)
   local args = name == 'projects' and { { store = vim.fn.tempname() } } or {}
-  child.lua(('require("huey.%s").setup(...)'):format(name), args)
+  child.lua(('require("plex.%s").setup(...)'):format(name), args)
 
   eq(child.lua_get('package.loaded["mini.pick"] == nil'), true)
-  eq(child.lua_get('package.loaded["huey.projects"] == nil'), name ~= 'projects')
-  eq(child.lua_get('package.loaded["huey.explorer"] == nil'), true)
+  eq(child.lua_get('package.loaded["plex.projects"] == nil'), name ~= 'projects')
+  eq(child.lua_get('package.loaded["plex.explorer"] == nil'), true)
 end
 
 T['agents lists this nvim without other modules'] = function()
-  child.lua('require("huey.agents").setup()')
-  eq(child.lua_get('#HueyAgents.list()'), 0)
-  eq(child.lua_get('package.loaded["huey.term"] == nil'), true)
-  eq(child.lua_get('package.loaded["huey.projects"] == nil'), true)
+  child.lua('require("plex.agents").setup()')
+  eq(child.lua_get('#PlexAgents.list()'), 0)
+  eq(child.lua_get('package.loaded["plex.term"] == nil'), true)
+  eq(child.lua_get('package.loaded["plex.projects"] == nil'), true)
 end
 
 T['projects does not load agents'] = function()
-  child.lua('require("huey.projects").setup(...)', { { store = vim.fn.tempname() } })
-  eq(child.lua_get('package.loaded["huey.agents"] == nil'), true)
+  child.lua('require("plex.projects").setup(...)', { { store = vim.fn.tempname() } })
+  eq(child.lua_get('package.loaded["plex.agents"] == nil'), true)
 end
 
 T['explorer loads without setup'] = function()
-  eq(child.lua_get('type(require("huey.explorer"))'), 'table')
+  eq(child.lua_get('type(require("plex.explorer"))'), 'table')
 end
 
 -- Records what `vim.ui.select()` is asked, and picks nothing
@@ -65,8 +65,8 @@ T['projects picks with vim.ui.select without mini.pick'] = function()
     { vim.json.encode({ { name = 'here', path = vim.fn.getcwd() } }) },
     store
   )
-  child.lua([[require('huey.projects').setup(...)]], { { store = store } })
-  child.lua([[require('huey.projects').pick()]])
+  child.lua([[require('plex.projects').setup(...)]], { { store = store } })
+  child.lua([[require('plex.projects').pick()]])
   local selects = child.lua_get('_G.selects')
   eq(#selects, 1)
   eq(selects[1].prompt, 'Workspaces')

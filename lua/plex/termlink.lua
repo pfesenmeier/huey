@@ -1,4 +1,4 @@
---- *huey.termlink* Clickable OSC 8 links in terminal buffers
+--- *plex.termlink* Clickable OSC 8 links in terminal buffers
 ---
 --- MIT License Copyright (c) 2026 Paul Fesenmeier
 ---
@@ -30,16 +30,16 @@
 ---
 --- # Dependencies ~
 ---
---- Needs no other huey module and no other plugin.
+--- Needs no other plex module and no other plugin.
 ---
 --- # Setup ~
 ---
---- This module needs a setup with `require('huey.termlink').setup({})`
+--- This module needs a setup with `require('plex.termlink').setup({})`
 --- (replace `{}` with your `config` table). It creates the global Lua table
---- `HueyTermLink`, which you can use for scripting or manually (with
---- `:lua HueyTermLink.*`). Terminals already open get links from then on.
+--- `PlexTermLink`, which you can use for scripting or manually (with
+--- `:lua PlexTermLink.*`). Terminals already open get links from then on.
 ---
---- See |HueyTermLink.config| for `config` structure and default values.
+--- See |PlexTermLink.config| for `config` structure and default values.
 ---
 --- # Limitations ~
 ---
@@ -50,9 +50,9 @@
 --- - Claude Code puts no line number in the link, so its links open at line 1.
 --- - Only linked text is clickable. Paths printed as plain text stay inert,
 ---   in exchange for never opening the wrong file.
----@tag HueyTermLink
+---@tag PlexTermLink
 
-local HueyTermLink = {}
+local PlexTermLink = {}
 local H = {}
 
 --- @class TermLinkTarget
@@ -95,7 +95,7 @@ local H = {}
 --- `stay_in_terminal` - a click off a link in Terminal mode leaves it, as
 --- |terminal-input| does without mouse reporting; with this, letting go of
 --- the button returns to Terminal mode. A drag still ends in Visual mode.
-HueyTermLink.config = {
+PlexTermLink.config = {
   -- Opens the link under the mouse; any other click works as usual
   mouse_key = '<LeftMouse>',
   mouse_modes = { 't', 'n' },
@@ -114,10 +114,10 @@ HueyTermLink.config = {
 }
 --minidoc_afterlines_end
 
-local defaults = HueyTermLink.config
+local defaults = PlexTermLink.config
 
 H.opts = defaults
-H.ns = vim.api.nvim_create_namespace('HueyTermLink')
+H.ns = vim.api.nvim_create_namespace('PlexTermLink')
 
 --- What this module knows of each terminal, one record per buffer, so a
 --- wiped buffer is forgotten whole (see `H.state()`). Fields:
@@ -148,7 +148,7 @@ H.ns = vim.api.nvim_create_namespace('HueyTermLink')
 --- `high_water` - highest row the buffer has ever populated. A write starting
 --- at row 0 once a later row exists is a top-of-screen redraw, not an append
 --- -- see `H.on_lines_change`.
---- @class huey.TermLinkState
+--- @class plex.TermLinkState
 --- @field pending { uri: string, row: integer, col: integer }?
 --- @field links table<integer, { uri: string, text: string }>
 --- @field queued { uri: string, row: integer, col: integer, end_row: integer, end_col: integer }[]?
@@ -156,12 +156,12 @@ H.ns = vim.api.nvim_create_namespace('HueyTermLink')
 --- @field flush_scheduled boolean?
 --- @field repainting boolean?
 --- @field high_water integer
---- @type table<integer, huey.TermLinkState>
+--- @type table<integer, plex.TermLinkState>
 H.bufs = {}
 
 --- The state of terminal `buf`, created empty on first use.
 --- @param buf integer
---- @return huey.TermLinkState
+--- @return plex.TermLinkState
 H.state = function(buf)
   local st = H.bufs[buf]
   if not st then
@@ -392,7 +392,7 @@ H.flush = function(buf)
         invalidate = true,
         undo_restore = false,
       })
-      -- The text is the staleness key: see `HueyTermLink.get_link()`.
+      -- The text is the staleness key: see `PlexTermLink.get_link()`.
       st.links[id] = {
         uri = link.uri,
         text = table.concat(
@@ -427,7 +427,7 @@ end
 --- @param ev table 'TermRequest' event
 H.on_term_request = function(ev)
   local _, uri = H.parse_osc8(ev.data.sequence)
-  -- Not OSC 8: someone else's, e.g. OSC 7501 for 'huey.term'.
+  -- Not OSC 8: someone else's, e.g. OSC 7501 for 'plex.term'.
   if not uri then return end
 
   local cursor = ev.data.cursor
@@ -455,9 +455,9 @@ end
 --- @return string?
 --- @usage >lua
 ---   local row, col = unpack(vim.api.nvim_win_get_cursor(0))
----   HueyTermLink.get_link(0, row - 1, col)
+---   PlexTermLink.get_link(0, row - 1, col)
 --- <
-HueyTermLink.get_link = function(buf, row, col)
+PlexTermLink.get_link = function(buf, row, col)
   if buf == 0 then buf = vim.api.nvim_get_current_buf() end
   local links = H.bufs[buf] and H.bufs[buf].links
   if not links or next(links) == nil then return nil end
@@ -498,11 +498,11 @@ end
 
 --- Every link of terminal `buf`, top to bottom: its URI and the range it
 --- covers, as `{ uri, row, col, end_row, end_col }`, counted from 0 as
---- |HueyTermLink.get_link()| counts them (`end_col` is exclusive). A link
+--- |PlexTermLink.get_link()| counts them (`end_col` is exclusive). A link
 --- whose text was since overwritten is gone.
 --- @param buf integer
 --- @return { uri: string, row: integer, col: integer, end_row: integer, end_col: integer }[]
-HueyTermLink.get_links = function(buf)
+PlexTermLink.get_links = function(buf)
   if buf == 0 then buf = vim.api.nvim_get_current_buf() end
   local links = H.bufs[buf] and H.bufs[buf].links
   if not links then return {} end
@@ -532,7 +532,7 @@ end
 --- running and `<C-o>` or `:b#` brings it back with its links intact.
 --- @param target TermLinkTarget
 --- @param win integer
-HueyTermLink.open = function(target, win)
+PlexTermLink.open = function(target, win)
   if target.url then return vim.ui.open(target.url) end
   if not vim.api.nvim_win_is_valid(win) then return end
 
@@ -554,7 +554,7 @@ end
 --- @param col integer 0-based byte offset
 --- @return TermLinkTarget?
 H.resolve = function(win, row, col)
-  local uri = HueyTermLink.get_link(vim.api.nvim_win_get_buf(win), row, col)
+  local uri = PlexTermLink.get_link(vim.api.nvim_win_get_buf(win), row, col)
   return uri and H.uri_to_target(uri)
 end
 
@@ -569,7 +569,7 @@ H.act = function(win, row, col)
     return
   end
 
-  HueyTermLink.open(target, win)
+  PlexTermLink.open(target, win)
 end
 
 --- @return integer? win
@@ -587,7 +587,7 @@ end
 
 --- Opens the link under the mouse, or replays the click when there is none.
 --- What `mouse_key` runs.
-HueyTermLink.open_at_mouse = function()
+PlexTermLink.open_at_mouse = function()
   -- Sampled before anything yields: the pointer can move, and the alternate
   -- screen is repainted continuously.
   local win, row, col = H.mouse_pos()
@@ -607,7 +607,7 @@ HueyTermLink.open_at_mouse = function()
   end
 
   vim.cmd.stopinsert()
-  vim.schedule(function() HueyTermLink.open(target, win) end)
+  vim.schedule(function() PlexTermLink.open(target, win) end)
 end
 
 --- Keys for a left release: re-enters Terminal mode when the press came from
@@ -621,8 +621,8 @@ H.on_release = function()
 end
 
 --- Opens the link under the cursor, warning when there is none (see `notify`
---- in |HueyTermLink.config|). What `cursor_key` runs.
-HueyTermLink.open_at_cursor = function()
+--- in |PlexTermLink.config|). What `cursor_key` runs.
+PlexTermLink.open_at_cursor = function()
   local win = vim.api.nvim_get_current_win()
   local cursor = vim.api.nvim_win_get_cursor(win) -- {1-based row, 0-based byte col}
   H.act(win, cursor[1] - 1, cursor[2])
@@ -672,7 +672,7 @@ H.on_term_open = function(buf)
     buf,
     opts.mouse_modes,
     opts.mouse_key,
-    HueyTermLink.open_at_mouse,
+    PlexTermLink.open_at_mouse,
     { desc = 'Open link under mouse' }
   )
 
@@ -689,7 +689,7 @@ H.on_term_open = function(buf)
     buf,
     'n',
     opts.cursor_key,
-    HueyTermLink.open_at_cursor,
+    PlexTermLink.open_at_cursor,
     { desc = 'Open link under cursor' }
   )
 end
@@ -713,7 +713,7 @@ H.map = function(buf, modes, lhs, rhs, opts)
 end
 
 H.create_autocmds = function()
-  local gr = vim.api.nvim_create_augroup('HueyTermLink', {})
+  local gr = vim.api.nvim_create_augroup('PlexTermLink', {})
 
   vim.api.nvim_create_autocmd('TermRequest', {
     group = gr,
@@ -736,17 +736,17 @@ end
 
 --- Module setup
 ---
----@param config table|nil Module config table. See |HueyTermLink.config|.
+---@param config table|nil Module config table. See |PlexTermLink.config|.
 ---
 ---@usage >lua
----   require('huey.termlink').setup() -- use default config
+---   require('plex.termlink').setup() -- use default config
 ---   -- OR
----   require('huey.termlink').setup({ cursor_key = false })
+---   require('plex.termlink').setup({ cursor_key = false })
 --- <
-HueyTermLink.setup = function(config)
+PlexTermLink.setup = function(config)
   H.opts = vim.tbl_deep_extend('force', defaults, config or {})
-  HueyTermLink.config = H.opts
-  _G.HueyTermLink = HueyTermLink
+  PlexTermLink.config = H.opts
+  _G.PlexTermLink = PlexTermLink
 
   -- Claude Code (and anything else using the `supports-hyperlinks` package)
   -- gates OSC 8 on a terminal allowlist we are not on. This overrides it, and
@@ -762,6 +762,6 @@ HueyTermLink.setup = function(config)
 end
 
 --- @private exported for 'tests/test_termlink.lua'
-HueyTermLink.H = H
+PlexTermLink.H = H
 
-return HueyTermLink
+return PlexTermLink

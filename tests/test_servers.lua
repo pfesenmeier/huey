@@ -1,6 +1,6 @@
--- 'huey.internal.servers' on its own: a pool of servers in one folder, its
+-- 'plex.internal.servers' on its own: a pool of servers in one folder, its
 -- trust in that folder, and stopping that never loses unsaved changes unasked.
--- 'tests/test_projects.lua' covers the same through 'huey.projects'.
+-- 'tests/test_projects.lua' covers the same through 'plex.projects'.
 local helpers = dofile('tests/helpers.lua')
 
 local child = helpers.new_child_neovim()
@@ -16,7 +16,7 @@ local new_pool = function()
   child.lua(
     [[
     _G.notes = {}
-    _G.pool = require('huey.internal.servers').new(..., function(msg)
+    _G.pool = require('plex.internal.servers').new(..., function(msg)
       table.insert(_G.notes, msg)
     end)
   ]],
@@ -122,7 +122,7 @@ T['trusted()']['a link is not trusted, and nothing reaches through it'] = functi
   child.lua(
     [[
     _G.notes = {}
-    _G.pool = require('huey.internal.servers').new(..., function(msg)
+    _G.pool = require('plex.internal.servers').new(..., function(msg)
       table.insert(_G.notes, msg)
     end)
   ]],

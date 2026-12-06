@@ -14,7 +14,7 @@ local T = new_set({ hooks = { pre_case = child.setup, post_once = child.stop } }
 local start_term = function(cmd)
   child.lua(
     [[
-    require('huey.term').setup()
+    require('plex.term').setup()
     _G.job = vim.fn.jobstart({ 'sh', '-c', ... }, { term = true })
     _G.term_buf = vim.api.nvim_get_current_buf()
     -- registered after the module's, so it runs after it
@@ -30,10 +30,10 @@ end
 --- @param body string e.g. 'state=working:progress=50'
 local osc = function(body) return ([[printf '\033]7501;%s\033\\']]):format(body) end
 
-local icon = function() return child.lua_get('HueyTerm.get_icon(_G.term_buf)') end
-local status = function() return child.lua_get('HueyTerm.get_status(_G.term_buf)') end
+local icon = function() return child.lua_get('PlexTerm.get_icon(_G.term_buf)') end
+local status = function() return child.lua_get('PlexTerm.get_status(_G.term_buf)') end
 local wait_icon = function(want)
-  local expr = ('HueyTerm.get_icon(_G.term_buf) == %s'):format(vim.inspect(want))
+  local expr = ('PlexTerm.get_icon(_G.term_buf) == %s'):format(vim.inspect(want))
   eq(child.wait_for(expr), true)
 end
 --- Lets the script past its next `read`.
@@ -150,7 +150,7 @@ T['answers the probe'] = function()
   eq(child.lua_get('vim.fn.readblob(...)', { out }), '\27]7501;?\27\\')
 end
 
-local is_agent = function() return child.lua_get('HueyTerm.is_agent(_G.term_buf)') end
+local is_agent = function() return child.lua_get('PlexTerm.is_agent(_G.term_buf)') end
 
 T['keeps a status when the buffer is visited'] = function()
   start_term(osc('state=done') .. '; sleep 30')
@@ -187,7 +187,7 @@ T['forgets a wiped buffer'] = function()
   start_term(osc('state=working') .. '; sleep 30')
   wait_icon('∿')
   child.lua('_G.wiped = _G.term_buf; vim.cmd.bwipeout({ bang = true })')
-  eq(child.lua_get('HueyTerm.get_icon(_G.wiped)'), vim.NIL)
+  eq(child.lua_get('PlexTerm.get_icon(_G.wiped)'), vim.NIL)
 end
 
 -- The outer terminal hears one status for all the terminals: the most urgent.
@@ -212,7 +212,7 @@ local start_other = function(cmd, shown)
   ]],
     { cmd }
   )
-  eq(child.wait_for(('HueyTerm.get_icon(_G.other_buf) == %q'):format(shown)), true)
+  eq(child.wait_for(('PlexTerm.get_icon(_G.other_buf) == %q'):format(shown)), true)
 end
 
 T['the outer terminal'] = new_set()
@@ -308,7 +308,7 @@ end
 T['ignores reports once the terminal sends OSC 7501 itself'] = function()
   start_term(osc('state=working') .. '; sleep 30')
   wait_icon('∿')
-  eq(child.lua_get([[HueyTerm.report_buf(_G.term_buf, { state = 'done' })]]), false)
+  eq(child.lua_get([[PlexTerm.report_buf(_G.term_buf, { state = 'done' })]]), false)
   eq(icon(), '∿')
 end
 
@@ -317,7 +317,7 @@ T['takes a status by buffer after the job has exited'] = function()
   eq(child.wait_for('_G.closed'), true)
   eq(
     child.lua_get(
-      [[HueyTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 4', app = 'nvim-run' })]]
+      [[PlexTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 4', app = 'nvim-run' })]]
     ),
     true
   )
@@ -336,22 +336,22 @@ T['does not notify for a terminal nvim-run marked as its own'] = function()
   ]])
   child.lua(
     -- the marker alone decides, whoever reports
-    [[HueyTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 1' })]]
+    [[PlexTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 1' })]]
   )
   eq(icon(), '⊘')
   eq(child.lua_get('#_G.notified'), 0)
   child.lua('vim.b[_G.term_buf].nvim_run = nil')
   child.lua(
-    [[HueyTerm.report_buf(_G.term_buf, { state = 'done', app = 'claude-code' })]]
+    [[PlexTerm.report_buf(_G.term_buf, { state = 'done', app = 'claude-code' })]]
   )
   eq(child.lua_get('#_G.notified'), 1)
 end
 
 T['report_buf ignores a buffer that is not a terminal'] = function()
-  child.lua([[require('huey.term').setup()]])
+  child.lua([[require('plex.term').setup()]])
   eq(
     child.lua_get(
-      [[HueyTerm.report_buf(vim.api.nvim_get_current_buf(), { state = 'done' })]]
+      [[PlexTerm.report_buf(vim.api.nvim_get_current_buf(), { state = 'done' })]]
     ),
     false
   )
@@ -361,9 +361,9 @@ T['statuses are copies'] = function()
   start_term(osc('state=working') .. '; sleep 30')
   wait_icon('∿')
   child.lua([[
-    HueyTerm.statuses()[_G.term_buf].state = 'done'
-    HueyTerm.get_status(_G.term_buf).state = 'done'
-    HueyTerm.get_editor_icon().state = 'done'
+    PlexTerm.statuses()[_G.term_buf].state = 'done'
+    PlexTerm.get_status(_G.term_buf).state = 'done'
+    PlexTerm.get_editor_icon().state = 'done'
   ]])
   eq(status().state, 'working')
   eq(icon(), '∿')

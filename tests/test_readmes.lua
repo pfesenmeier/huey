@@ -9,16 +9,16 @@ local new_set = MiniTest.new_set
 
 local T = new_set({ hooks = { pre_case = child.setup, post_once = child.stop } })
 
---- The text of 'readmes/huey-<name>.md' under heading `## <heading>`, up to
+--- The text of 'readmes/plex-<name>.md' under heading `## <heading>`, up to
 --- the next heading of that level.
 local section = function(name, heading)
-  local lines = vim.fn.readfile(('readmes/huey-%s.md'):format(name))
+  local lines = vim.fn.readfile(('readmes/plex-%s.md'):format(name))
   local out, inside = {}, false
   for _, l in ipairs(lines) do
     if l:match('^## ') then inside = l == '## ' .. heading end
     if inside then out[#out + 1] = l end
   end
-  assert(#out > 0, ('readmes/huey-%s.md has no "## %s"'):format(name, heading))
+  assert(#out > 0, ('readmes/plex-%s.md has no "## %s"'):format(name, heading))
   return table.concat(out, '\n')
 end
 
@@ -44,7 +44,7 @@ T['default config']['matches the module'] = function(name, same_values)
     local name, block = ...
     local readme = assert(loadstring('return ' .. block))()
     -- before setup, `config` holds the defaults
-    return { readme, require('huey.' .. name).config }
+    return { readme, require('plex.' .. name).config }
   ]],
     { name, block }
   ))
@@ -61,11 +61,11 @@ T['default config']['matches the module'] = function(name, same_values)
   end
 end
 
-T['huey.agents API table lists its functions'] = function()
+T['plex.agents API table lists its functions'] = function()
   local listed = rows(section('agents', 'API'), '^| `([%w_]+)%(')
   local functions = child.lua([[
     local out = {}
-    for k, v in pairs(require('huey.agents')) do
+    for k, v in pairs(require('plex.agents')) do
       if type(v) == 'function' and k ~= 'setup' then out[#out + 1] = k end
     end
     table.sort(out)
@@ -74,13 +74,13 @@ T['huey.agents API table lists its functions'] = function()
   eq(listed, functions)
 end
 
-T['huey.projects command table lists its commands'] = function()
+T['plex.projects command table lists its commands'] = function()
   local listed = rows(section('projects', 'Commands'), '^| `:(%w+)')
   local commands = child.lua(
     [[
-    require('huey.projects').setup(...)
+    require('plex.projects').setup(...)
     local out = vim.tbl_filter(
-      function(c) return vim.startswith(c, 'HueyProject') end,
+      function(c) return vim.startswith(c, 'PlexProject') end,
       vim.tbl_keys(vim.api.nvim_get_commands({}))
     )
     table.sort(out)

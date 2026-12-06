@@ -1,4 +1,4 @@
--- Generates the help files in 'doc/' from the `---` comments in 'lua/huey/'.
+-- Generates the help files in 'doc/' from the `---` comments in 'lua/plex/'.
 -- Run from the repo root with `make documentation`.
 local minidoc = require('mini.doc')
 
@@ -15,10 +15,10 @@ local code_after = function(b)
 end
 
 -- A block meant for the help: a module's header, which starts with its tag
--- (e.g. `*huey.term*`), or any block with an explicit `@tag`
+-- (e.g. `*plex.term*`), or any block with an explicit `@tag`
 local is_doc = function(b)
   return b:has_descendant(function(x)
-    if type(x) == 'string' then return x:find('^%*huey[%w.]*%*') ~= nil end
+    if type(x) == 'string' then return x:find('^%*plex[%w.]*%*') ~= nil end
     return type(x) == 'table' and x.info ~= nil and x.info.id == '@tag'
   end)
 end
@@ -49,12 +49,12 @@ local modules = {
 }
 
 -- Files documented in another module's help, by module. Modules under
--- 'lua/huey/internal/' have no help.
+-- 'lua/plex/internal/' have no help.
 local sources = {}
 
 for _, m in ipairs(modules) do
-  local input = sources[m] or { 'lua/huey/' .. m .. '.lua' }
-  local output = 'doc/' .. (m == 'init' and 'huey' or 'huey-' .. m) .. '.txt'
+  local input = sources[m] or { 'lua/plex/' .. m .. '.lua' }
+  local output = 'doc/' .. (m == 'init' and 'plex' or 'plex-' .. m) .. '.txt'
   minidoc.generate(
     input,
     output,

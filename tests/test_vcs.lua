@@ -1,6 +1,6 @@
--- 'huey.internal.vcs' on its own: detecting repos, reading jj and git output,
+-- 'plex.internal.vcs' on its own: detecting repos, reading jj and git output,
 -- and listing many repos at once. 'tests/test_projects.lua' covers adding and
--- removing workspaces through 'huey.projects'.
+-- removing workspaces through 'plex.projects'.
 local helpers = dofile('tests/helpers.lua')
 
 local child = helpers.new_child_neovim()
@@ -13,7 +13,7 @@ local T = new_set({
   hooks = {
     pre_case = function()
       child.setup()
-      child.lua([[_G.vcs = require('huey.internal.vcs')]])
+      child.lua([[_G.vcs = require('plex.internal.vcs')]])
     end,
     post_case = function()
       for _, dir in ipairs(temp) do

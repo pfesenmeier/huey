@@ -1,5 +1,5 @@
--- Running Lua in an nvim server by its address, shared by 'huey.projects' and
--- 'huey.agents'. Internal: no setup, no global, no docs of its own.
+-- Running Lua in an nvim server by its address, shared by 'plex.projects' and
+-- 'plex.agents'. Internal: no setup, no global, no docs of its own.
 local Rpc = {}
 local H = {}
 

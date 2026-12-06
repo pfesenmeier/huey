@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### huey.term
+### plex.term
 
 - No longer follows OSC 7: a terminal's `cd` doesn't change the window's
   directory with `:lcd`, and `b:osc7_dir` is no longer set. That has nothing
@@ -15,10 +15,10 @@
 - `get_status()`, `statuses()` and `get_editor_icon()` return copies, so a
   caller can no longer change the module's own records by accident.
 - nvim-run's terminals are recognised by the `b:nvim_run` it sets on them,
-  as `huey.agents` already did, rather than by the `app` they report, so
+  as `plex.agents` already did, rather than by the `app` they report, so
   they never notify even before they report.
 
-### huey.termlink
+### plex.termlink
 
 - Output whose first line arrives in pieces, as a macOS pty may deliver it,
   no longer counts as a repaint. It did, and from then on links sharing a
@@ -31,15 +31,15 @@
   `get_links(buf)` every link of a terminal with its range, so links can be
   scripted without a click.
 
-### huey.projects
+### plex.projects
 
 - New commands, so projects and workspaces can be managed without
-  `huey.explorer`: `:HueyProjectRemove`, `:HueyProjectAddWorkspace[!]`,
-  `:HueyProjectRemoveWorkspace` and `:HueyProjectVcs`.
+  `plex.explorer`: `:PlexProjectRemove`, `:PlexProjectAddWorkspace[!]`,
+  `:PlexProjectRemoveWorkspace` and `:PlexProjectVcs`.
 - Stopping a server no longer discards its unsaved changes: `stop()`,
   `remove()` and `remove_workspace()` refuse a server with modified buffers
   and say which, unless forced (a new `force` argument, `!` on
-  `:HueyProjectStop`, `:HueyProjectRemove` and `:HueyProjectRemoveWorkspace`).
+  `:PlexProjectStop`, `:PlexProjectRemove` and `:PlexProjectRemoveWorkspace`).
 - Removing a jj workspace records the edits in its folder first. Before,
   edits made since jj last ran there were deleted with the folder.
 - Removing a jj workspace whose folder is gone works with newer jj, which
@@ -48,7 +48,7 @@
   reach a socket in it can run code in that server. It is created with
   mode 700, and a looser mode is tightened. A `server_dir` that belongs to
   another user or is a link is not used: no server there is started,
-  listed or sent Lua, and huey says why. This matters for the
+  listed or sent Lua, and plex says why. This matters for the
   `$TMPDIR/nvim-projects-<user>` fallback without `$XDG_RUNTIME_DIR`, which
   another user on the machine could create first.
 - Removing a git worktree whose `git status` fails says why git failed,
@@ -71,14 +71,14 @@
 - `servers({ probe = false })` lists every socket in `server_dir` without
   connecting to each, for a caller about to send each a request anyway.
 
-### huey.explorer
+### plex.explorer
 
 - The background refresh no longer waits on the servers, so a slow or hung
   one can't freeze the editor, and it starts no read while one is out.
-- Agents are looked for in the servers of `huey.projects`, whatever
-  `servers` of `huey.agents` says. Before, setting it emptied the explorer's
+- Agents are looked for in the servers of `plex.projects`, whatever
+  `servers` of `plex.agents` says. Before, setting it emptied the explorer's
   agent panes and tallies, which need the project and workspace those
-  servers name. `huey.agents`' `list()` takes the servers to look in as a
+  servers name. `plex.agents`' `list()` takes the servers to look in as a
   second argument.
 - Every line remembers what it was listed as, with an extmark. Of two agents
   with the same line, deleting the first now stops the first; before, it
@@ -94,17 +94,17 @@
   than once per line, and a workspace's glyph follows its server starting
   or stopping while the pane is open.
 
-### huey.agents
+### plex.agents
 
 - An agent's status is the `status` field, a table as
-  `HueyTerm.get_status()` returns it, instead of the copied fields `state`,
+  `PlexTerm.get_status()` returns it, instead of the copied fields `state`,
   `kind`, `progress`, `msg`, `app`, `started` and `changed`: read
   `agent.status.state` for `agent.state`. Its `icon` is drawn locally from
   it.
 - `list()` also gives the set of addresses of the servers that answered, as
   a second value or a second argument to `on_done`.
 
-### huey.presentation
+### plex.presentation
 
 - Moved to [outland.nvim](https://github.com/pfesenmeier/outland.nvim), for
   experimental plugins, as `outland.presentation`.
@@ -116,28 +116,28 @@
   folders (Claude Code, OpenCode, Pi); the README has a block to paste into
   your agent to install them.
 
-### huey.agents
+### plex.agents
 
-- New module: the agent half of `huey.projects`, split out so that
-  `huey.projects` only manages workspaces and their servers. Moved from
-  `huey.projects`:
+- New module: the agent half of `plex.projects`, split out so that
+  `plex.projects` only manages workspaces and their servers. Moved from
+  `plex.projects`:
   - `agents()` is now `list()`, `add_agent()` is `add()`, `remove_agent()`
     is `remove()` and `open_agent()` is `open()`.
   - The `agent_cmd` option: set it with
-    `require('huey.agents').setup({ agent_cmd = ... })`. It works without
+    `require('plex.agents').setup({ agent_cmd = ... })`. It works without
     setup, with Claude Code as the agent.
-- Works without `huey.projects`: it addresses servers by their address, not
-  by project and workspace. It lists the servers of `huey.projects` when that
+- Works without `plex.projects`: it addresses servers by their address, not
+  by project and workspace. It lists the servers of `plex.projects` when that
   is set up, this nvim otherwise, or those the new `servers` option gives.
   - `list(on_done)` takes no project. Each agent carries its `server`
-    (`addr`, `label`, and from `huey.projects` `project` and `workspace`)
+    (`addr`, `label`, and from `plex.projects` `project` and `workspace`)
     instead of `project` and `workspace`.
   - `add(addr, prompt)` starts an agent in the server at `addr`, or this
     nvim when nil. It no longer starts a server: use
-    `HueyProjects.ensure(project, ws)` for the address.
+    `PlexProjects.ensure(project, ws)` for the address.
   - `remove(agent)` and `open(agent)` take an agent from `list()`.
 
-### huey.projects
+### plex.projects
 
 - New `run(name, ws, code, args, on_done)` runs Lua in a workspace's server,
   in process when that is this nvim; with `on_done` it doesn't block.
@@ -152,9 +152,9 @@
   title.
 - `open_jjui()` is now `open_vcs_ui()`: jjui for jj, lazygit for git. It
   warns on a project in no repo, or when the program isn't installed.
-- Commands are renamed `:HueyProjectAdd`, `:HueyProjectConnect`,
-  `:HueyProjectStop` and `:HueyProjectQuit`. `:ProjectBots` is removed.
-- Removed the `pinned` option: add projects with `:HueyProjectAdd`, or point
+- Commands are renamed `:PlexProjectAdd`, `:PlexProjectConnect`,
+  `:PlexProjectStop` and `:PlexProjectQuit`. `:ProjectBots` is removed.
+- Removed the `pinned` option: add projects with `:PlexProjectAdd`, or point
   `store` at a file you keep.
 - Smaller API in the style of mini.nvim:
   - `current()` returns `{ index, name, path, workspace }`, replacing
@@ -168,41 +168,41 @@
     are removed.
 - Errors say what to do next.
 - Dropped the Windows code paths; Windows is not supported.
-- Expose the merged config as `HueyProjects.config`, and create the global
-  `HueyProjects` on setup.
+- Expose the merged config as `PlexProjects.config`, and create the global
+  `PlexProjects` on setup.
 
-### huey.term
+### plex.term
 
 - `is_bot()` is now `is_agent()`.
 
-### huey.termlink
+### plex.termlink
 
 - Its buffer-local mappings never replace one you made, and an empty key
   turns one off.
 
-### huey.explorer
+### plex.explorer
 
 - The workspaces pane and `J` work in git repos, through git worktrees and
   lazygit.
 
-- Add `setup()`, which creates the global `HueyExplorer`.
+- Add `setup()`, which creates the global `PlexExplorer`.
 
-### huey.term
+### plex.term
 
 - Fix an error when a terminal exits or is wiped, left over from the hub's
   removal.
 
-### huey.termlink
+### plex.termlink
 
-- Expose the merged config as `HueyTermLink.config`; `setup()` takes it as
+- Expose the merged config as `PlexTermLink.config`; `setup()` takes it as
   `config`.
 
 ## 2026-12-05
 
 First release, moved out of a personal Neovim config.
 
-- Modules: `huey.projects`, `huey.explorer`, `huey.term`, `huey.termlink`.
-- The pickers of `huey.projects` fall back to `vim.ui.select()` without
+- Modules: `plex.projects`, `plex.explorer`, `plex.term`, `plex.termlink`.
+- The pickers of `plex.projects` fall back to `vim.ui.select()` without
   mini.pick.
-- Removed: the hub and `huey` command line tool, so Windows is not supported;
-  `huey.prs` and `huey.jj`; `HueyProjects.workspace_bracketed()`.
+- Removed: the hub and `plex` command line tool, so Windows is not supported;
+  `plex.prs` and `plex.jj`; `PlexProjects.workspace_bracketed()`.

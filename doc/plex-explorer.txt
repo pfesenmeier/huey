@@ -1,5 +1,5 @@
-                                                                  *HueyExplorer*
-*huey.explorer* Explore projects, workspaces and agents
+                                                                  *PlexExplorer*
+*plex.explorer* Explore projects, workspaces and agents
 
 MIT License Copyright (c) 2026 Paul Fesenmeier
 
@@ -10,43 +10,43 @@ Features:
 - Floating panes, side by side like 'mini.files': projects, then the
   workspaces (jj workspaces or git worktrees) of one project, then the
   agents in one workspace's server.
-  See |HueyExplorer-navigation|.
+  See |PlexExplorer-navigation|.
 
 - Edit a pane like a buffer and press `=` to apply every pane's edits after
   one prompt: create and remove workspaces, start and stop agents, drop
-  projects from the list. See |HueyExplorer-manipulation|.
+  projects from the list. See |PlexExplorer-manipulation|.
 
 - Every project and workspace line shows its most urgent agent and counts
   its agents by state. Agent lines show state, time in that state, age, what
-  the agent is working on and what it is blocked on. See |HueyExplorer-agents|.
+  the agent is working on and what it is blocked on. See |PlexExplorer-agents|.
 
-- Spans every nvim server of |huey.projects|: it reads them once a second
-  over RPC while open, and every few seconds for |HueyExplorer.statusline()|.
-  See |HueyExplorer-architecture|.
+- Spans every nvim server of |plex.projects|: it reads them once a second
+  over RPC while open, and every few seconds for |PlexExplorer.statusline()|.
+  See |PlexExplorer-architecture|.
 
 # Dependencies ~
 
-- |huey.projects|, for the projects, workspaces and servers. Set it up first
-  with |HueyProjects.setup()|; the explorer reads its config.
-- |huey.agents|, for the agents. It needs no setup unless you change
-  `agent_cmd` (see |HueyAgents.config|). The explorer looks in the servers
-  of |huey.projects|, whatever its `servers` says.
-- |huey.term| in every project server, for agent states. Without it agent
+- |plex.projects|, for the projects, workspaces and servers. Set it up first
+  with |PlexProjects.setup()|; the explorer reads its config.
+- |plex.agents|, for the agents. It needs no setup unless you change
+  `agent_cmd` (see |PlexAgents.config|). The explorer looks in the servers
+  of |plex.projects|, whatever its `servers` says.
+- |plex.term| in every project server, for agent states. Without it agent
   panes list only the agents the explorer started, with no state.
 - `jj` or `git` for workspaces, and `jjui` or `lazygit` for `J`.
 
 # Setup ~
 
-This module needs no setup: call |HueyExplorer.open()| and friends.
-|HueyExplorer.setup()| only creates the global Lua table `HueyExplorer`,
-for use with `:lua HueyExplorer.*`. It creates no mappings; suggested ones: >lua
+This module needs no setup: call |PlexExplorer.open()| and friends.
+|PlexExplorer.setup()| only creates the global Lua table `PlexExplorer`,
+for use with `:lua PlexExplorer.*`. It creates no mappings; suggested ones: >lua
 
-  local explorer = require('huey.explorer')
+  local explorer = require('plex.explorer')
   vim.keymap.set('n', '<Leader>ep', explorer.open, { desc = 'Projects' })
   vim.keymap.set('n', '<Leader>ew', explorer.open_workspaces, { desc = 'Workspaces' })
   vim.keymap.set('n', '<Leader>ea', explorer.open_agents, { desc = 'Agents' })
 <
-Show the agent count in 'mini.statusline' with |HueyExplorer.statusline()|.
+Show the agent count in 'mini.statusline' with |PlexExplorer.statusline()|.
 
 # Highlight groups ~
 
@@ -59,12 +59,12 @@ The explorer defines no groups of its own. It uses:
 
 # Buffers ~
 
-Panes are scratch buffers named `huey://projects`,
-`huey://workspaces/<project>` and `huey://agents/<label>`, with filetype
-`hueyexplorer`. They are deleted when the explorer closes.
+Panes are scratch buffers named `plex://projects`,
+`plex://workspaces/<project>` and `plex://agents/<label>`, with filetype
+`plexexplorer`. They are deleted when the explorer closes.
 
 ------------------------------------------------------------------------------
-                                                       *HueyExplorer-navigation*
+                                                       *PlexExplorer-navigation*
 # Navigation ~
 
 The explorer opens on the project pane in the top left corner, with the
@@ -106,7 +106,7 @@ the left are hidden until there is room again, as in 'mini.files'.
 Moving focus to a window that is not a pane closes the explorer.
 
 ------------------------------------------------------------------------------
-                                                     *HueyExplorer-manipulation*
+                                                     *PlexExplorer-manipulation*
 # Manipulation ~
 
 Every pane is a buffer you can edit. Nothing happens until `=`, which lists
@@ -123,27 +123,27 @@ Projects pane:
 - Delete a line: drop the project from the list. Its servers stop, taking
   their agents with them; nothing on disk is touched. Pinned projects and
   the current one stay.
-- Adding projects here is not supported: use `:HueyProjectAdd`.
+- Adding projects here is not supported: use `:PlexProjectAdd`.
 - Renaming one isn't either: an edited line keeps its project. Rename it
-  in the `store` of |HueyProjects.config|.
+  in the `store` of |PlexProjects.config|.
 
 Workspaces pane:
 - Add a line `name`: create the workspace at
   `<workspace_dir>/<project>/<name>`, outside the repo. See
-  |HueyProjects.add_workspace()|: with jj it shares the parent of the
+  |PlexProjects.add_workspace()|: with jj it shares the parent of the
   project's working copy, with git it is a worktree on branch `name`.
 - Add a line `name/prompt`: the same, then start an agent with `prompt` in
   it. The workspace may already exist. Every later `/` is part of the
   prompt, so `feature//review` prompts `/review`.
 - Delete a line: stop the workspace's server, taking its agents with it,
-  then forget it and delete its folder (|HueyProjects.remove_workspace()|).
+  then forget it and delete its folder (|PlexProjects.remove_workspace()|).
   A git worktree with uncommitted changes, `default` and the current
   workspace are never removed.
 - Add `/prompt` to a workspace's line: start an agent in it.
 - Rename a line: delete the old workspace and create the new one.
 
 Agents pane of one workspace:
-- Add a line: start `agent_cmd` (see |HueyAgents.config|) with the line
+- Add a line: start `agent_cmd` (see |PlexAgents.config|) with the line
   as its prompt, in a new terminal of that workspace's server, starting
   the server if needed. What the server shows does not change. The agent is listed with its prompt until it reports a
   status.
@@ -153,11 +153,11 @@ Agents pane of one workspace:
 Agent panes that span servers (opened with `<Tab>`) can only stop agents.
 
 ------------------------------------------------------------------------------
-                                                           *HueyExplorer-agents*
+                                                           *PlexExplorer-agents*
 # Agents ~
 
 An agent is a terminal buffer in a project server that has reported a
-status through |huey.term|, or that the explorer started and is still
+status through |plex.term|, or that the explorer started and is still
 running. Each agent line shows, in columns that line up:
 
 - Its icon and state, with why it is blocked or how far along it is, e.g.
@@ -179,11 +179,11 @@ pane with unsynced edits, or one being typed in, is left alone until they
 are synced. Long lines are cut short with `…`.
 
 ------------------------------------------------------------------------------
-                                                     *HueyExplorer-architecture*
+                                                     *PlexExplorer-architecture*
 # Architecture ~
 
 Every workspace of every project is its own headless nvim server (see
-|huey.projects|), listening on a socket in `server_dir`. Your terminal runs
+|plex.projects|), listening on a socket in `server_dir`. Your terminal runs
 one more nvim, the UI, which shows one server at a time and moves between
 them with `:connect`. Nothing is shared in memory: agents live in the
 server they were started in, and other nvims learn about them only by
@@ -199,39 +199,39 @@ asking it.
                     v
  +------------------------------------+         +---------------------------+
  | server nvim/default  (on screen)   |   RPC   | server nvim/feature       |
- |   huey.explorer, statusline -------+-------->|   huey.term               |
+ |   plex.explorer, statusline -------+-------->|   plex.term               |
  |                                    |<--------+     ^ OSC 7501            |
- |   huey.term                        |  reply  |   [agent terminal]        |
+ |   plex.term                        |  reply  |   [agent terminal]        |
  |     ^ OSC 7501                     |         +---------------------------+
  |   [agent terminal]                 |
  +------------------+-----------------+         +---------------------------+
                     |      RPC, reply           | server api/default        |
-                    +-------------------------->|   huey.term               |
+                    +-------------------------->|   plex.term               |
                                                 |     ^ OSC 7501            |
                                                 |   [agent terminal]        |
                                                 +---------------------------+
 
  RPC    msgpack-RPC `nvim_exec_lua` over <server_dir>/<project>/<ws>.sock:
         list agents, start or stop one, show its buffer, quit the server
- reply  each terminal's huey.term status, title and starting prompt
+ reply  each terminal's plex.term status, title and starting prompt
  store  every server reads and writes the same projects.json
 <
 What travels where:
 
 1. Agent to its server. An agent (e.g. Claude Code) in a terminal buffer
-   sends its status as an OSC 7501 escape sequence. |huey.term| in that
+   sends its status as an OSC 7501 escape sequence. |plex.term| in that
    server answers its probe, keeps the latest status per buffer, shows it in
-   the tabline and fires `User HueyTermStatus`. Nothing is sent anywhere
+   the tabline and fires `User PlexTermStatus`. Nothing is sent anywhere
    else; the status stays in that server until someone asks.
 
 2. Server to your terminal. The server the UI is attached to forwards the
    most urgent status of all its terminals to the UI with
    |nvim_ui_send()|, so your terminal emulator can show it.
 
-3. HueyExplorer to every server. The explorer runs in the server the UI is
+3. PlexExplorer to every server. The explorer runs in the server the UI is
    attached to. To list agents it sends a msgpack-RPC `nvim_exec_lua`
    request over every socket in `server_dir`. The chunk runs in that server
-   and returns its terminal buffers with their |huey.term| status, terminal
+   and returns its terminal buffers with their |plex.term| status, terminal
    title and starting prompt. Requests go out at once without blocking and
    give up after 2 seconds, so a hung server cannot freeze the editor. A
    server that does not answer counts as not running.
@@ -242,7 +242,7 @@ What travels where:
    running is started first with `nvim --listen <sock> --headless`.
 
 5. The project list. Projects live in the `store` file of
-   |HueyProjects.config|. Every server re-reads it when it changes, so a
+   |PlexProjects.config|. Every server re-reads it when it changes, so a
    project added in one shows up in all.
 
 Because statuses travel only as OSC 7501, Windows is not supported: ConPTY,
@@ -257,7 +257,7 @@ Panes open in levels, left to right: projects, then the workspaces of
 pane opens from the pane in window `parent` and hides every pane left of
 it until it closes.
 Class ~
-{huey.Pane}
+{plex.Pane}
 Fields ~
 {kind} '`(projects)`'|'workspaces'|'agents'
 {buf} `(integer)`
@@ -275,27 +275,27 @@ What one pane's edits would do: `changes` lists them for the prompt, one
 carries them out. `what` names the pane, e.g. `workspaces of beta`.
 
 ------------------------------------------------------------------------------
-                                                           *HueyExplorer.open()*
-                             `HueyExplorer.open`()
+                                                           *PlexExplorer.open()*
+                             `PlexExplorer.open`()
 Opens the project pane in the top left corner, with the cursor on the
 current project. Focuses it when it is already open.
 
 ------------------------------------------------------------------------------
-                                                    *HueyExplorer.open_agents()*
-                          `HueyExplorer.open_agents`()
+                                                    *PlexExplorer.open_agents()*
+                          `PlexExplorer.open_agents`()
 Opens the explorer on the agents of every project, with the project pane
 hidden behind them. Reopens it when it is already open.
 
 ------------------------------------------------------------------------------
-                                                *HueyExplorer.open_workspaces()*
-                        `HueyExplorer.open_workspaces`()
+                                                *PlexExplorer.open_workspaces()*
+                        `PlexExplorer.open_workspaces`()
 Opens the explorer on the workspaces of the current project, with the
 cursor on the current workspace. Outside a project it only says so.
 Reopens it when it is already open.
 
 ------------------------------------------------------------------------------
-                                                     *HueyExplorer.statusline()*
-                          `HueyExplorer.statusline`()
+                                                     *PlexExplorer.statusline()*
+                          `PlexExplorer.statusline`()
 Statusline section: an icon and the number of agents in every running
 server, e.g. '󰚩 3'. Empty when there are none. The count is read in the
 background every few seconds, so this is cheap to call on every redraw.
@@ -303,16 +303,16 @@ Return ~
 `(string)`
 
 ------------------------------------------------------------------------------
-                                                          *HueyExplorer.setup()*
-                             `HueyExplorer.setup`()
+                                                          *PlexExplorer.setup()*
+                             `PlexExplorer.setup`()
 Module setup
 
-Only creates the global table `HueyExplorer`; the explorer works without
-it. See |huey.explorer| for what to set up first.
+Only creates the global table `PlexExplorer`; the explorer works without
+it. See |plex.explorer| for what to set up first.
 
 Usage ~
 >lua
-  require('huey.explorer').setup()
+  require('plex.explorer').setup()
 <
 
  vim:tw=78:ts=8:noet:ft=help:norl:

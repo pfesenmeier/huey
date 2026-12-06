@@ -1,4 +1,4 @@
-# huey skills
+# plex skills
 
 ### Agent skills for coding agents running inside Neovim
 
@@ -8,9 +8,9 @@ Neovim sets in its terminals.
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). The
-skills are independent of huey's Neovim modules: they work with any Neovim
-0.10 or later. With `huey.term` set up, `nvim-run` shows a run's state in the
+⦿ This is a part of [plex](https://github.com/pfesenmeier/plex.nvim). The
+skills are independent of plex's Neovim modules: they work with any Neovim
+0.10 or later. With `plex.term` set up, `nvim-run` shows a run's state in the
 tabline.
 
 ---

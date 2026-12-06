@@ -1,5 +1,5 @@
 -- Agent states, their icons and highlights, and text helpers shared by
--- 'huey.term', 'huey.projects' and 'huey.explorer'.
+-- 'plex.term', 'plex.projects' and 'plex.explorer'.
 local Status = {}
 
 --- States from most to least urgent.
@@ -67,7 +67,7 @@ end
 
 --- The state, with why it is blocked or how far along it is, e.g.
 --- `blocked(permission)` or `working 40%`.
---- @param st huey.Status
+--- @param st plex.Status
 --- @return string
 Status.state = function(st)
   local state = st.state .. (st.kind and ('(' .. st.kind .. ')') or '')

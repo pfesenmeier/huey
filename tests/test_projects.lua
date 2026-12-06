@@ -48,7 +48,7 @@ local setup_ws = function(running, cwd)
   child.lua(
     [[
     local o, running = ...
-    _G.projects = require('huey.projects')
+    _G.projects = require('plex.projects')
     _G.projects.setup(o)
     _G.projects.status = function(name, ws)
       local label = _G.projects.label(name, ws)
@@ -152,7 +152,7 @@ local setup_live = function()
   local root = new_projects()
   child.lua(
     [[
-    _G.projects = require('huey.projects')
+    _G.projects = require('plex.projects')
     _G.projects.setup(...)
     _G.connected, _G.real_connect = {}, _G.projects.connect
     _G.projects.connect = function(name, ws)
@@ -243,8 +243,8 @@ T['M.list()']['ignores an entry with no name or path'] = function()
 end
 
 T['M.list()']['is empty without a store file'] = function()
-  child.lua('require("huey.projects").setup(...)', { { store = vim.fn.tempname() } })
-  eq(child.lua_get('require("huey.projects").list()'), {})
+  child.lua('require("plex.projects").setup(...)', { { store = vim.fn.tempname() } })
+  eq(child.lua_get('require("plex.projects").list()'), {})
 end
 
 T['M.add()'] = new_set()
@@ -275,7 +275,7 @@ end
 
 T['M.add()']['does not add a path twice'] = function()
   local root = setup_ws({})
-  -- trailing slash, as a picker or `:HueyProjectAdd` might give it
+  -- trailing slash, as a picker or `:PlexProjectAdd` might give it
   eq(child.lua_get('_G.projects.add(...)', { root .. '/beta/' }), 'beta')
   eq(#stored(root), 4)
 end
@@ -450,7 +450,7 @@ T['M.current()']['resolves a cwd in a workspace of the project'] = function()
   local o = setup_opts(root)
   o.workspace_dir = root .. '/workspaces'
   vim.fn.mkdir(o.workspace_dir .. '/gamma/feature', 'p')
-  child.lua('_G.projects = require("huey.projects"); _G.projects.setup(...)', { o })
+  child.lua('_G.projects = require("plex.projects"); _G.projects.setup(...)', { o })
   child.fn.chdir(o.workspace_dir .. '/gamma/feature')
   eq(current('index'), 3)
   eq(current('workspace'), 'feature')
@@ -581,7 +581,7 @@ end
 T['server_dir']['an open one is closed to other users'] = function()
   local root = new_projects()
   vim.fn.mkdir(root .. '/servers', 'p', tonumber('755', 8))
-  child.lua([[require('huey.projects').setup(...)]], { setup_opts(root) })
+  child.lua([[require('plex.projects').setup(...)]], { setup_opts(root) })
   eq(mode_of(root .. '/servers'), '700')
 end
 
@@ -614,7 +614,7 @@ local setup_untrusted = function(kind)
     )
   end
   child.lua(
-    [[_G.projects = require('huey.projects'); _G.projects.setup(...)]],
+    [[_G.projects = require('plex.projects'); _G.projects.setup(...)]],
     { o }
   )
 end
@@ -715,12 +715,12 @@ T['M.stop()']['stops one workspace server, or every one of a project'] = functio
   start_server(root, 'beta')
   start_server(root, 'beta/feature')
   start_server(root, 'beta/zed')
-  child.cmd('HueyProjectStop beta/feature')
+  child.cmd('PlexProjectStop beta/feature')
   eq(child.lua_get(servers_where), {
     { project = 'beta', workspace = 'default' },
     { project = 'beta', workspace = 'zed' },
   })
-  child.cmd('HueyProjectStop beta')
+  child.cmd('PlexProjectStop beta')
   eq(child.lua_get('_G.projects.servers()'), {})
 end
 
@@ -731,13 +731,13 @@ T['M.stop()']['refuses a server with unsaved changes, unless forced'] = function
   child.lua(
     '_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end'
   )
-  child.cmd('HueyProjectStop beta')
+  child.cmd('PlexProjectStop beta')
   helpers.expect.match(
     child.lua_get('_G.notes[1]'),
     "can't stop beta: unsaved changes"
   )
   eq(#child.lua_get('_G.projects.servers()'), 2)
-  child.cmd('HueyProjectStop! beta')
+  child.cmd('PlexProjectStop! beta')
   eq(child.lua_get('_G.projects.servers()'), {})
 end
 
@@ -1083,42 +1083,42 @@ end
 
 T['commands'] = new_set()
 
-T['commands']['HueyProjectRemove drops a project'] = function()
+T['commands']['PlexProjectRemove drops a project'] = function()
   setup_ws({})
   child.lua(
     '_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end'
   )
-  child.cmd('HueyProjectRemove beta')
+  child.cmd('PlexProjectRemove beta')
   eq(names(), { 'alpha', 'gamma', 'delta' })
   eq(child.lua_get('_G.notes'), { "projects: removed 'beta'" })
 end
 
-T['commands']['HueyProjectAddWorkspace creates a workspace by label'] = function()
+T['commands']['PlexProjectAddWorkspace creates a workspace by label'] = function()
   local root, repo = setup_git()
-  child.cmd('HueyProjectAddWorkspace alpha/three')
+  child.cmd('PlexProjectAddWorkspace alpha/three')
   eq(git_worktrees(repo), { 'default', 'one', 'three', 'two' })
   eq(vim.fn.isdirectory(root .. '/workspaces/alpha/three'), 1)
   eq(connected(), {})
   eq(child.lua_get('_G.notes'), { 'projects: created alpha/three' })
 end
 
-T['commands']['HueyProjectAddWorkspace! connects to it'] = function()
+T['commands']['PlexProjectAddWorkspace! connects to it'] = function()
   setup_git()
-  child.cmd('HueyProjectAddWorkspace! alpha/three')
+  child.cmd('PlexProjectAddWorkspace! alpha/three')
   eq(connected(), { 'alpha/three' })
 end
 
-T['commands']['HueyProjectAddWorkspace takes a bare name in the current project'] = function()
+T['commands']['PlexProjectAddWorkspace takes a bare name in the current project'] = function()
   local _, repo = setup_git()
   child.fn.chdir(repo)
-  child.cmd('HueyProjectAddWorkspace three')
+  child.cmd('PlexProjectAddWorkspace three')
   eq(git_worktrees(repo), { 'default', 'one', 'three', 'two' })
 end
 
-T['commands']['HueyProjectAddWorkspace refuses a bare name outside any project'] = function()
+T['commands']['PlexProjectAddWorkspace refuses a bare name outside any project'] = function()
   local root, repo = setup_git()
   child.fn.chdir(root .. '/elsewhere')
-  child.cmd('HueyProjectAddWorkspace three')
+  child.cmd('PlexProjectAddWorkspace three')
   eq(git_worktrees(repo), { 'default', 'one', 'two' })
   eq(
     child.lua_get('_G.notes'),
@@ -1126,9 +1126,9 @@ T['commands']['HueyProjectAddWorkspace refuses a bare name outside any project']
   )
 end
 
-T['commands']['HueyProjectRemoveWorkspace deletes a workspace'] = function()
+T['commands']['PlexProjectRemoveWorkspace deletes a workspace'] = function()
   local root, repo = setup_git()
-  child.cmd('HueyProjectRemoveWorkspace alpha/one')
+  child.cmd('PlexProjectRemoveWorkspace alpha/one')
   eq(git_worktrees(repo), { 'default', 'two' })
   eq(vim.fn.isdirectory(root .. '/workspaces/alpha/one'), 0)
   eq(child.lua_get('_G.notes'), { 'projects: removed alpha/one' })
@@ -1137,22 +1137,22 @@ end
 T['commands']['complete workspaces'] = function()
   setup_git()
   local complete = function(cmd) return child.fn.getcompletion(cmd .. ' ', 'cmdline') end
-  eq(complete('HueyProjectRemoveWorkspace'), { 'alpha/one', 'alpha/two' })
-  eq(complete('HueyProjectAddWorkspace')[1], 'alpha/')
+  eq(complete('PlexProjectRemoveWorkspace'), { 'alpha/one', 'alpha/two' })
+  eq(complete('PlexProjectAddWorkspace')[1], 'alpha/')
   eq(
-    complete('HueyProjectVcs'),
+    complete('PlexProjectVcs'),
     { 'alpha', 'alpha/one', 'alpha/two', 'beta', 'gamma', 'delta' }
   )
 end
 
-T['commands']['HueyProjectVcs defaults to the current workspace'] = function()
+T['commands']['PlexProjectVcs defaults to the current workspace'] = function()
   local root = setup_git()
   child.fn.chdir(root .. '/workspaces/alpha/two')
   child.lua(
     '_G.opened = {}; _G.projects.open_vcs_ui = function(n, w) table.insert(_G.opened, { n, w }) end'
   )
-  child.cmd('HueyProjectVcs')
-  child.cmd('HueyProjectVcs alpha/one')
+  child.cmd('PlexProjectVcs')
+  child.cmd('PlexProjectVcs alpha/one')
   eq(child.lua_get('_G.opened'), { { 'alpha', 'two' }, { 'alpha', 'one' } })
 end
 

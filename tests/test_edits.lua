@@ -1,10 +1,10 @@
--- 'huey.internal.edits' on its own: matching a pane's lines to its rows, and
+-- 'plex.internal.edits' on its own: matching a pane's lines to its rows, and
 -- what the edits to each kind of pane mean. Pure, so it runs in the test
 -- process with no child nvim. 'tests/test_explorer.lua' covers editing real
 -- panes.
 local helpers = dofile('tests/helpers.lua')
 
-local edits = require('huey.internal.edits')
+local edits = require('plex.internal.edits')
 local eq = helpers.expect.equality
 local new_set = MiniTest.new_set
 
@@ -94,7 +94,7 @@ T['projects()']['ignores new and renamed lines, and says so'] = function()
   local p = plan_projects({ 'a' }, { 'x', 'new' }, fresh_marks(1))
   eq(p.remove, {})
   eq(p.warnings, {
-    'adding projects is not supported, use :HueyProjectAdd; ignored new',
+    'adding projects is not supported, use :PlexProjectAdd; ignored new',
     'renaming projects is not supported, edit store.json; kept a',
   })
 end
