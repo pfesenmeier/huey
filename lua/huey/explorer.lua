@@ -271,6 +271,12 @@ H.kept = { workspaces = {}, agents = {} }
 H.all = {}
 H.timer = nil
 
+--- True while the timer's read is waiting on the servers, so a slow one never
+--- stacks up reads. Each read bumps `H.reads`, so a background read that a
+--- newer one overtook is dropped.
+H.reading = false
+H.reads = 0
+
 local refresh_ms = 1000
 
 H.is_open = function(win) return win ~= nil and vim.api.nvim_win_is_valid(win) end
@@ -443,8 +449,10 @@ H.glyph = function(buf, lnum, running, agents)
   })
 end
 
---- Re-reads every agent from the running servers.
+--- Re-reads every agent from the running servers, waiting for them. For
+--- what you just did; the timer reads in the background (`H.refresh()`).
 H.fetch = function()
+  H.reads = H.reads + 1
   H.all = agents.list()
   H.status_count = #H.all
 end
@@ -1398,14 +1406,31 @@ H.is_untouched = function(pane, listed)
   return H.is_open(pane.win) and H.is_unedited(pane.buf, listed)
 end
 
---- Re-reads the agents and redraws every pane with them, so tallies, states
---- and times stay current. Waits while a pane is being typed in or has
---- unsynced edits, so they are never dropped. The agent pane keeps the cursor
---- on the agent it was on.
+--- Re-reads the agents in the background and redraws every pane with them
+--- when they arrive, so tallies, states and times stay current. Never waits
+--- on the servers, so a slow or hung one can't freeze the editor, and starts
+--- no read while one is still out.
 H.refresh = function()
   if not H.is_open(H.projects.win) then return H.close() end
+  if H.reading then return end
+  H.reading = true
+  H.reads = H.reads + 1
+  local read = H.reads
+  agents.list(function(list)
+    H.reading = false
+    -- closed meanwhile, or overtaken by a newer read
+    if read ~= H.reads or not H.is_open(H.projects.win) then return end
+    H.all = list
+    H.status_count = #list
+    H.redraw()
+  end)
+end
+
+--- Redraws every pane from the agents last read. Waits while a pane is being
+--- typed in or has unsynced edits, so they are never dropped. The agent pane
+--- keeps the cursor on the agent it was on.
+H.redraw = function()
   if vim.api.nvim_get_mode().mode:sub(1, 1) ~= 'n' then return end
-  H.fetch()
   if H.is_untouched(H.projects, H.projects.names) then H.mark_projects() end
   if H.is_untouched(H.workspaces, H.workspaces.names) then H.mark_workspaces() end
 

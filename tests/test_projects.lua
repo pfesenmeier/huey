@@ -554,6 +554,23 @@ T['M.servers()']['lists running servers by project, default workspace first'] = 
   })
 end
 
+--- Leaves an unsaved change in the current buffer of the server on `chan`.
+local leave_unsaved = function(chan)
+  vim.rpcrequest(
+    chan,
+    'nvim_exec_lua',
+    [[vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'draft' })]],
+    {}
+  )
+end
+
+--- True while a server listens at `sock`.
+local listening = function(sock)
+  local ok, chan = pcall(vim.fn.sockconnect, 'pipe', sock, { rpc = true })
+  if ok and chan ~= 0 then pcall(vim.fn.chanclose, chan) end
+  return ok and chan ~= 0
+end
+
 T['M.stop()'] = new_set()
 
 T['M.stop()']['stops one workspace server, or every one of a project'] = function()
@@ -567,6 +584,23 @@ T['M.stop()']['stops one workspace server, or every one of a project'] = functio
     { project = 'beta', workspace = 'zed' },
   })
   child.cmd('HueyProjectStop beta')
+  eq(child.lua_get('_G.projects.servers()'), {})
+end
+
+T['M.stop()']['refuses a server with unsaved changes, unless forced'] = function()
+  local root = setup_live()
+  start_server(root, 'beta')
+  leave_unsaved(start_server(root, 'beta/feature'))
+  child.lua(
+    '_G.notes = {}; vim.notify = function(msg) table.insert(_G.notes, msg) end'
+  )
+  child.cmd('HueyProjectStop beta')
+  helpers.expect.match(
+    child.lua_get('_G.notes[1]'),
+    "can't stop beta: unsaved changes"
+  )
+  eq(#child.lua_get('_G.projects.servers()'), 2)
+  child.cmd('HueyProjectStop! beta')
   eq(child.lua_get('_G.projects.servers()'), {})
 end
 
@@ -618,6 +652,40 @@ T['M.remove_workspace()']['stops its server first'] = function()
   eq(up(), true)
   eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), true)
   eq(up(), false)
+end
+
+T['M.remove_workspace()']['keeps edits jj has not seen yet'] = function()
+  local root, repo = setup_jj()
+  -- written after jj last ran in the workspace, as an agent would
+  vim.fn.writefile({ 'work' }, root .. '/workspaces/alpha/one/new.txt')
+  eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), true)
+  local holding = helpers.jj(
+    repo,
+    'log',
+    '--no-graph',
+    '-r',
+    'files("new.txt")',
+    '-T',
+    'commit_id ++ "\n"'
+  )
+  eq(vim.trim(holding) ~= '', true)
+end
+
+T['M.remove_workspace()']['refuses a server with unsaved changes'] = function()
+  local root, repo = setup_jj()
+  local sock = sock_of(root, 'alpha/one')
+  leave_unsaved(start_server(root, 'alpha/one'))
+  eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one')]]), vim.NIL)
+  helpers.expect.match(
+    child.lua_get('_G.notes[#_G.notes]'),
+    'unsaved changes in %[No Name%]'
+  )
+  eq(listening(sock), true)
+  eq(jj_workspaces(repo), { 'default', 'one', 'two' })
+
+  eq(child.lua_get([[_G.projects.remove_workspace('alpha', 'one', true)]]), true)
+  eq(listening(sock), false)
+  eq(jj_workspaces(repo), { 'default', 'two' })
 end
 
 T['M.remove_workspace()']['refuses the default workspace'] = function()
@@ -744,6 +812,49 @@ T['git']['vcs() is git for a git repo, nil for a plain folder'] = function()
   setup_git()
   eq(child.lua_get([[_G.projects.vcs('alpha')]]), 'git')
   eq(child.lua_get([[_G.projects.vcs('beta')]]), vim.NIL)
+end
+
+T['git']['vcs() runs no program, and needs the program installed'] = function()
+  setup_git()
+  child.lua([[
+    _G.ran = 0
+    local system = vim.system
+    vim.system = function(...)
+      _G.ran = _G.ran + 1
+      return system(...)
+    end
+  ]])
+  eq(child.lua_get([[_G.projects.vcs('alpha')]]), 'git')
+  eq(child.lua_get('_G.ran'), 0)
+  child.lua('vim.env.PATH = ""')
+  eq(child.lua_get([[_G.projects.vcs('alpha')]]), vim.NIL)
+end
+
+T['git']['listing every project asks every repo before waiting on any'] = function()
+  local root = setup_git()
+  local other = helpers.new_git_repo({ ['b.txt'] = { 'b' } })
+  table.insert(temp_roots, other)
+  local spec = vim.json.decode(vim.fn.readfile(root .. '/projects.json')[1])
+  spec[2].path = other
+  vim.fn.writefile({ vim.json.encode(spec) }, root .. '/projects.json')
+  child.lua([[
+    _G.events = {}
+    local system = vim.system
+    vim.system = function(...)
+      table.insert(_G.events, 'start')
+      local proc = system(...)
+      local wait = proc.wait
+      proc.wait = function(self, ...)
+        table.insert(_G.events, 'wait')
+        return wait(self, ...)
+      end
+      return proc
+    end
+  ]])
+  local all = child.lua_get('_G.projects.H.all_workspaces()')
+  eq(#all.alpha, 3)
+  eq(#all.beta, 1)
+  eq(child.lua_get('_G.events'), { 'start', 'start', 'wait', 'wait' })
 end
 
 T['git']['workspaces() lists the worktrees, default first'] = function()

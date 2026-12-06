@@ -7,6 +7,23 @@
 - New commands, so projects and workspaces can be managed without
   `huey.explorer`: `:HueyProjectRemove`, `:HueyProjectAddWorkspace[!]`,
   `:HueyProjectRemoveWorkspace` and `:HueyProjectVcs`.
+- Stopping a server no longer discards its unsaved changes: `stop()`,
+  `remove()` and `remove_workspace()` refuse a server with modified buffers
+  and say which, unless forced (a new `force` argument, `!` on
+  `:HueyProjectStop`, `:HueyProjectRemove` and `:HueyProjectRemoveWorkspace`).
+- Removing a jj workspace records the edits in its folder first. Before,
+  edits made since jj last ran there were deleted with the folder.
+- Removing a jj workspace whose folder is gone works with newer jj, which
+  lists no folder for it.
+- `vcs()` reads the filesystem instead of running `jj root` and `git
+  rev-parse`, and listing the workspaces of every project (completion, the
+  workspace picker) asks every repo at once. Completing a workspace over 7
+  projects went from about 155 ms to 30 ms.
+
+### huey.explorer
+
+- The background refresh no longer waits on the servers, so a slow or hung
+  one can't freeze the editor, and it starts no read while one is out.
 
 ### huey.presentation
 
