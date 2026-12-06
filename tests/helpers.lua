@@ -121,7 +121,9 @@ Helpers.jj = function(root, ...)
 end
 
 Helpers.skip_if_no_git = function()
-  if vim.fn.executable('git') == 0 then MiniTest.skip('`git` executable not found') end
+  if vim.fn.executable('git') == 0 then
+    MiniTest.skip('`git` executable not found')
+  end
 end
 
 --- Runs `git` in `root` and returns stdout. Commits under a fixed identity,
@@ -129,7 +131,8 @@ end
 --- @param root string
 --- @return string
 Helpers.git = function(root, ...)
-  local cmd = { 'git', '-c', 'user.name=huey', '-c', 'user.email=huey@example.com', ... }
+  local cmd =
+    { 'git', '-c', 'user.name=huey', '-c', 'user.email=huey@example.com', ... }
   local out = vim.system(cmd, { cwd = root, text = true }):wait()
   if out.code ~= 0 then
     error(('git %s: %s'):format(table.concat({ ... }, ' '), out.stderr))

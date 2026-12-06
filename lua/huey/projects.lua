@@ -198,8 +198,10 @@ HueyProjects.current = function()
   local cwd = vim.fn.resolve(vim.fn.getcwd())
   for i, p in ipairs(all) do
     local out = { index = i, name = p.name, path = p.path }
-    local has_repo = vim.uv.fs_stat(p.path .. '/.jj') or vim.uv.fs_stat(p.path .. '/.git')
-    local ws_root = vim.fn.resolve(vim.fs.joinpath(HueyProjects.config.workspace_dir, p.name))
+    local has_repo = vim.uv.fs_stat(p.path .. '/.jj')
+      or vim.uv.fs_stat(p.path .. '/.git')
+    local ws_root =
+      vim.fn.resolve(vim.fs.joinpath(HueyProjects.config.workspace_dir, p.name))
     if self_name then
       if p.name == self_name then
         if self_ws ~= 'default' or has_repo then out.workspace = self_ws end
@@ -229,9 +231,14 @@ HueyProjects.add = function(path)
   end
 
   local name = vim.fs.basename(path)
-  if H.find(name) then name = vim.fs.basename(vim.fs.dirname(path)) .. '-' .. name end
   if H.find(name) then
-    return H.notify(("name '%s' is taken: rename it in %s"):format(name, HueyProjects.config.store), 'ERROR')
+    name = vim.fs.basename(vim.fs.dirname(path)) .. '-' .. name
+  end
+  if H.find(name) then
+    return H.notify(
+      ("name '%s' is taken: rename it in %s"):format(name, HueyProjects.config.store),
+      'ERROR'
+    )
   end
 
   local stored = vim.deepcopy(H.read_store())
@@ -252,7 +259,12 @@ HueyProjects.remove = function(name)
   if #kept == #stored then return H.no_project(name) end
   local current = HueyProjects.current()
   if current and current.name == name then
-    return H.notify(("can't remove %s: this nvim is in it. Connect to another project first"):format(name), 'ERROR')
+    return H.notify(
+      ("can't remove %s: this nvim is in it. Connect to another project first"):format(
+        name
+      ),
+      'ERROR'
+    )
   end
   for _, ws in ipairs(H.running_workspaces(name)) do
     H.stop_one(H.sock_for(name, ws))
@@ -347,8 +359,16 @@ end
 ---@param ws string?
 HueyProjects.stop = function(name, ws)
   local all = ws and { ws } or H.running_workspaces(name)
-  local socks = vim.tbl_filter(H.probe, vim.tbl_map(function(w) return H.sock_for(name, w) end, all))
-  if #socks == 0 then return H.notify(('%s is not running'):format(HueyProjects.label(name, ws)), 'WARN') end
+  local socks = vim.tbl_filter(
+    H.probe,
+    vim.tbl_map(function(w) return H.sock_for(name, w) end, all)
+  )
+  if #socks == 0 then
+    return H.notify(
+      ('%s is not running'):format(HueyProjects.label(name, ws)),
+      'WARN'
+    )
+  end
   vim.iter(socks):each(H.stop_one)
 end
 
@@ -435,13 +455,25 @@ HueyProjects.add_workspace = function(name, ws)
   if not project then return H.no_project(name) end
   -- the name is also a folder name, so it can't nest or hide
   if ws == '' or ws == 'default' or ws:find('[/\\]') or ws:find('^%.') then
-    local why = "use a name with no '/' that doesn't start with '.' and isn't 'default'"
-    return H.notify(("'%s' is not a valid workspace name: %s"):format(ws, why), 'ERROR')
+    local why =
+      "use a name with no '/' that doesn't start with '.' and isn't 'default'"
+    return H.notify(
+      ("'%s' is not a valid workspace name: %s"):format(ws, why),
+      'ERROR'
+    )
   end
   local kind = HueyProjects.vcs(name)
   if not kind then
-    local fix = ('run `jj git init` or `git init` in %s'):format(vim.fn.fnamemodify(project.path, ':~'))
-    return H.notify(('%s is not in a jj or git repo, so it has no workspaces: %s'):format(name, fix), 'ERROR')
+    local fix = ('run `jj git init` or `git init` in %s'):format(
+      vim.fn.fnamemodify(project.path, ':~')
+    )
+    return H.notify(
+      ('%s is not in a jj or git repo, so it has no workspaces: %s'):format(
+        name,
+        fix
+      ),
+      'ERROR'
+    )
   end
   local path = vim.fs.joinpath(HueyProjects.config.workspace_dir, name, ws)
   vim.fn.mkdir(vim.fs.dirname(path), 'p')
@@ -460,7 +492,10 @@ end
 ---@return boolean? true when removed
 HueyProjects.remove_workspace = function(name, ws)
   local refuse = function(why)
-    H.notify(("can't remove %s: %s"):format(HueyProjects.label(name, ws), why), 'ERROR')
+    H.notify(
+      ("can't remove %s: %s"):format(HueyProjects.label(name, ws), why),
+      'ERROR'
+    )
   end
   if ws == 'default' then return refuse('it is the project folder') end
   local current = HueyProjects.current()
@@ -478,7 +513,9 @@ HueyProjects.remove_workspace = function(name, ws)
   if kind == 'git' and vim.uv.fs_stat(found.path) then
     local changes = H.git(found.path, { 'status', '--porcelain' })
     if changes == nil then return refuse('`git status` failed in it') end
-    if changes ~= '' then return refuse('it has uncommitted changes. Commit or stash them first') end
+    if changes ~= '' then
+      return refuse('it has uncommitted changes. Commit or stash them first')
+    end
   end
 
   local sock = H.sock_for(name, ws)
@@ -503,13 +540,23 @@ HueyProjects.open_vcs_ui = function(name, ws)
   ws = ws or 'default'
   local kind = HueyProjects.vcs(name)
   if not kind then
-    return H.notify(('%s is not in a jj or git repo, so there is nothing for jjui or lazygit to show'):format(name), 'WARN')
+    return H.notify(
+      ('%s is not in a jj or git repo, so there is nothing for jjui or lazygit to show'):format(
+        name
+      ),
+      'WARN'
+    )
   end
   local prog = H.vcs[kind].ui
-  if vim.fn.executable(prog) == 0 then return H.notify(('`%s` is not installed'):format(prog), 'WARN') end
+  if vim.fn.executable(prog) == 0 then
+    return H.notify(('`%s` is not installed'):format(prog), 'WARN')
+  end
   if not HueyProjects.ensure(name, ws) then return end
   if not HueyProjects.run(name, ws, H.code_show_ui, { prog }) then
-    return H.notify(('failed to open %s in %s'):format(prog, HueyProjects.label(name, ws)), 'ERROR')
+    return H.notify(
+      ('failed to open %s in %s'):format(prog, HueyProjects.label(name, ws)),
+      'ERROR'
+    )
   end
   HueyProjects.connect(name, ws)
 end
@@ -520,7 +567,11 @@ end
 HueyProjects.pick = function()
   local items = {}
   for _, p in ipairs(HueyProjects.list()) do
-    for _, w in ipairs(HueyProjects.workspaces(p.name) or { { name = 'default', path = p.path } }) do
+    for _, w in
+      ipairs(
+        HueyProjects.workspaces(p.name) or { { name = 'default', path = p.path } }
+      )
+    do
       local running = HueyProjects.status(p.name, w.name) == 'running'
       local text = ('%s  %-24s  %s'):format(
         running and '●' or '○',
@@ -531,7 +582,9 @@ HueyProjects.pick = function()
     end
   end
   local choose = function(item)
-    if item then vim.schedule(function() HueyProjects.connect(item.project, item.workspace) end) end
+    if item then
+      vim.schedule(function() HueyProjects.connect(item.project, item.workspace) end)
+    end
   end
   if not H.has_pick() then return H.ui_select(items, 'Workspaces', choose) end
   MiniPick.start({ source = { name = 'Workspaces', items = items, choose = choose } })
@@ -554,7 +607,8 @@ HueyProjects.pick_add = function()
   end
   if vim.fn.executable('fd') == 0 then
     -- no folder list to pick from: ask for one
-    local input = { prompt = 'Add project: ', completion = 'dir', default = home .. '/' }
+    local input =
+      { prompt = 'Add project: ', completion = 'dir', default = home .. '/' }
     return vim.ui.input(input, function(dir)
       if dir and dir ~= '' then HueyProjects.add(dir) end
     end)
@@ -569,16 +623,13 @@ end
 --- moving the UI to its `default` workspace.
 ---@return table[]
 HueyProjects.starter_items = function()
-  return vim.tbl_map(
-    function(p)
-      return {
-        name = p.name,
-        action = function() HueyProjects.connect(p.name) end,
-        section = 'Projects',
-      }
-    end,
-    HueyProjects.list()
-  )
+  return vim.tbl_map(function(p)
+    return {
+      name = p.name,
+      action = function() HueyProjects.connect(p.name) end,
+      section = 'Projects',
+    }
+  end, HueyProjects.list())
 end
 
 -- Helper data ================================================================
@@ -590,7 +641,13 @@ H.store_cache = {}
 
 -- Folders under home that could be projects, as |HueyProjects.pick_add()|
 -- lists them
-H.fd_cmd = { 'fd', '--type=directory', '--max-depth=4', '--exclude=Library', '--exclude=node_modules' }
+H.fd_cmd = {
+  'fd',
+  '--type=directory',
+  '--max-depth=4',
+  '--exclude=Library',
+  '--exclude=node_modules',
+}
 
 -- Lua run inside a server. Each gets its arguments as `...`.
 
@@ -627,18 +684,28 @@ H.code_show_ui = [[
 
 -- Settings -------------------------------------------------------------------
 H.create_commands = function()
-  local command = function(name, rhs, opts) vim.api.nvim_create_user_command(name, rhs, opts) end
+  local command = function(name, rhs, opts)
+    vim.api.nvim_create_user_command(name, rhs, opts)
+  end
 
   command('HueyProjectAdd', function(o)
     if o.args == '' then return HueyProjects.pick_add() end
     HueyProjects.add(o.args)
-  end, { nargs = '?', complete = 'dir', desc = 'Add a folder as a project; picks one under home when none is given' })
-
-  command('HueyProjectConnect', function(o) HueyProjects.connect(H.parse_label(o.args)) end, {
-    nargs = 1,
-    complete = H.complete_labels,
-    desc = 'Move the UI to a workspace, starting its server if needed',
+  end, {
+    nargs = '?',
+    complete = 'dir',
+    desc = 'Add a folder as a project; picks one under home when none is given',
   })
+
+  command(
+    'HueyProjectConnect',
+    function(o) HueyProjects.connect(H.parse_label(o.args)) end,
+    {
+      nargs = 1,
+      complete = H.complete_labels,
+      desc = 'Move the UI to a workspace, starting its server if needed',
+    }
+  )
 
   command('HueyProjectStop', function(o)
     -- a bare project name stops all of its servers
@@ -649,7 +716,9 @@ H.create_commands = function()
     complete = function()
       local out = vim.tbl_map(function(p) return p.name end, HueyProjects.list())
       for _, s in ipairs(HueyProjects.servers()) do
-        if s.workspace ~= 'default' then out[#out + 1] = HueyProjects.label(s.project, s.workspace) end
+        if s.workspace ~= 'default' then
+          out[#out + 1] = HueyProjects.label(s.project, s.workspace)
+        end
       end
       return out
     end,
@@ -664,7 +733,9 @@ H.create_commands = function()
     if HueyProjects.remove(o.args) then H.notify(("removed '%s'"):format(o.args)) end
   end, {
     nargs = 1,
-    complete = function() return vim.tbl_map(function(p) return p.name end, HueyProjects.list()) end,
+    complete = function()
+      return vim.tbl_map(function(p) return p.name end, HueyProjects.list())
+    end,
     desc = 'Drop a project from the list, stopping its servers',
   })
 
@@ -695,7 +766,9 @@ H.create_commands = function()
       local out = {}
       for _, p in ipairs(HueyProjects.list()) do
         for _, w in ipairs(HueyProjects.workspaces(p.name) or {}) do
-          if w.name ~= 'default' then out[#out + 1] = HueyProjects.label(p.name, w.name) end
+          if w.name ~= 'default' then
+            out[#out + 1] = HueyProjects.label(p.name, w.name)
+          end
         end
       end
       return out
@@ -709,7 +782,9 @@ H.create_commands = function()
       name, ws = H.parse_label(o.args)
     else
       local current = HueyProjects.current()
-      if not current then return H.notify('this nvim is in no project: name a workspace', 'ERROR') end
+      if not current then
+        return H.notify('this nvim is in no project: name a workspace', 'ERROR')
+      end
       name, ws = current.name, current.workspace
     end
     HueyProjects.open_vcs_ui(name, ws)
@@ -726,7 +801,10 @@ H.find = function(name)
 end
 
 H.no_project = function(name)
-  H.notify(("no project named '%s'. Add it with :HueyProjectAdd"):format(name), 'ERROR')
+  H.notify(
+    ("no project named '%s'. Add it with :HueyProjectAdd"):format(name),
+    'ERROR'
+  )
 end
 
 H.same_path = function(a, b) return vim.fn.resolve(a) == vim.fn.resolve(b) end
@@ -738,9 +816,13 @@ H.read_store = function()
   if not stat then return {} end
   local key = ('%d:%d:%d'):format(stat.mtime.sec, stat.mtime.nsec, stat.size)
   if H.store_cache.key == key then return H.store_cache.list end
-  local ok, decoded = pcall(vim.json.decode, table.concat(vim.fn.readfile(store), '\n'))
+  local ok, decoded =
+    pcall(vim.json.decode, table.concat(vim.fn.readfile(store), '\n'))
   if not ok or type(decoded) ~= 'table' then
-    H.notify(('%s is not a JSON list of projects: fix or delete it'):format(store), 'WARN')
+    H.notify(
+      ('%s is not a JSON list of projects: fix or delete it'):format(store),
+      'WARN'
+    )
     decoded = {}
   end
   H.store_cache = { key = key, list = decoded }
@@ -767,7 +849,10 @@ H.parse_ws_arg = function(arg)
   if arg:find('/') then return H.parse_label(arg) end
   local current = HueyProjects.current()
   if not current then
-    return H.notify(("this nvim is in no project: name the workspace '<project>/%s'"):format(arg), 'ERROR')
+    return H.notify(
+      ("this nvim is in no project: name the workspace '<project>/%s'"):format(arg),
+      'ERROR'
+    )
   end
   return current.name, arg
 end
@@ -785,7 +870,12 @@ end
 
 -- Servers --------------------------------------------------------------------
 H.sock_for = function(name, ws)
-  return HueyProjects.config.server_dir .. '/' .. name .. '/' .. (ws or 'default') .. '.sock'
+  return HueyProjects.config.server_dir
+    .. '/'
+    .. name
+    .. '/'
+    .. (ws or 'default')
+    .. '.sock'
 end
 
 H.probe = function(sock)
@@ -845,7 +935,10 @@ H.spawn = function(sock, path)
     'set background=' .. vim.o.background,
   }, { detach = true })
   if not vim.wait(2000, function() return H.probe(sock) end, 50) then
-    local fix = ('run `nvim --headless --listen %s` in %s to see why'):format(sock, path)
+    local fix = ('run `nvim --headless --listen %s` in %s to see why'):format(
+      sock,
+      path
+    )
     H.notify(('the server did not start in 2 seconds: %s'):format(fix), 'ERROR')
     return false
   end
@@ -866,13 +959,17 @@ end
 -- Runs `cmd` in `cwd`. Returns stdout, or nil and the error when it fails or
 -- its program is not installed.
 H.exec = function(cwd, cmd)
-  local ok, out = pcall(function() return vim.system(cmd, { cwd = cwd, text = true }):wait() end)
+  local ok, out = pcall(
+    function() return vim.system(cmd, { cwd = cwd, text = true }):wait() end
+  )
   if not ok then return nil, out end
   if out.code ~= 0 then return nil, vim.trim(out.stderr) end
   return out.stdout
 end
 
-H.jj = function(root, args) return H.exec(root, vim.list_extend({ 'jj', '--no-pager' }, args)) end
+H.jj = function(root, args)
+  return H.exec(root, vim.list_extend({ 'jj', '--no-pager' }, args))
+end
 
 H.git = function(root, args) return H.exec(root, vim.list_extend({ 'git' }, args)) end
 
@@ -897,20 +994,40 @@ H.vcs.jj = {
     -- --ignore-working-copy: listing should not snapshot the working copy.
     -- stringify: a bare name is quoted when it holds spaces or symbols.
     local template = [[stringify(name) ++ "\t" ++ self.root() ++ "\n"]]
-    local out, err = H.run_vcs('jj', root, { 'workspace', 'list', '--ignore-working-copy', '-T', template })
+    local out, err = H.run_vcs(
+      'jj',
+      root,
+      { 'workspace', 'list', '--ignore-working-copy', '-T', template }
+    )
     if not out then return nil, err end
     local list = {}
     for line in vim.gsplit(out, '\n', { trimempty = true }) do
       local ws, path = line:match('^(.-)\t(.*)$')
-      if ws then table.insert(list, ws == 'default' and 1 or #list + 1, { name = ws, path = vim.fs.normalize(path) }) end
+      if ws then
+        table.insert(
+          list,
+          ws == 'default' and 1 or #list + 1,
+          { name = ws, path = vim.fs.normalize(path) }
+        )
+      end
     end
     return list
   end,
 
-  add = function(root, ws, path) return H.run_vcs('jj', root, { 'workspace', 'add', '--name', ws, path }) end,
+  -- `-r @-` pins the old default: newer jj starts a workspace on the closest
+  -- immutable commit, which has none of the project's files
+  add = function(root, ws, path)
+    return H.run_vcs(
+      'jj',
+      root,
+      { 'workspace', 'add', '--name', ws, '-r', '@-', path }
+    )
+  end,
 
   -- jj keeps the working copy's commit, so nothing is lost
-  remove = function(root, ws) return H.run_vcs('jj', root, { 'workspace', 'forget', ws }) end,
+  remove = function(root, ws)
+    return H.run_vcs('jj', root, { 'workspace', 'forget', ws })
+  end,
 }
 
 -- A git worktree's name is its folder's name: worktrees made here live at
@@ -918,7 +1035,9 @@ H.vcs.jj = {
 H.vcs.git = {
   ui = 'lazygit',
 
-  is_repo = function(root) return H.git(root, { 'rev-parse', '--show-toplevel' }) ~= nil end,
+  is_repo = function(root)
+    return H.git(root, { 'rev-parse', '--show-toplevel' }) ~= nil
+  end,
 
   list = function(root)
     local out, err = H.run_vcs('git', root, { 'worktree', 'list', '--porcelain' })
@@ -929,7 +1048,8 @@ H.vcs.git = {
       local path = block:match('^worktree (.-)\n') or block:match('^worktree (.*)$')
       if path and not block:find('\nbare') then
         path = vim.fs.normalize(path)
-        list[#list + 1] = { name = #list == 0 and 'default' or vim.fs.basename(path), path = path }
+        list[#list + 1] =
+          { name = #list == 0 and 'default' or vim.fs.basename(path), path = path }
       end
     end
     return list
@@ -939,22 +1059,32 @@ H.vcs.git = {
   -- yet. Branch names can't hold spaces, so those become dashes.
   add = function(root, ws, path)
     local branch = ws:gsub('%s+', '-')
-    local exists = H.git(root, { 'show-ref', '--verify', '--quiet', 'refs/heads/' .. branch }) ~= nil
-    local args = exists and { 'worktree', 'add', path, branch } or { 'worktree', 'add', '-b', branch, path }
+    local exists = H.git(
+      root,
+      { 'show-ref', '--verify', '--quiet', 'refs/heads/' .. branch }
+    ) ~= nil
+    local args = exists and { 'worktree', 'add', path, branch }
+      or { 'worktree', 'add', '-b', branch, path }
     return H.run_vcs('git', root, args)
   end,
 
   -- Keeps the branch. A worktree whose folder is gone is only pruned.
   remove = function(root, _, path)
-    if not vim.uv.fs_stat(path) then return H.run_vcs('git', root, { 'worktree', 'prune' }) end
+    if not vim.uv.fs_stat(path) then
+      return H.run_vcs('git', root, { 'worktree', 'prune' })
+    end
     return H.run_vcs('git', root, { 'worktree', 'remove', path })
   end,
 }
 
 -- Workspace `ws` of project `name`, or nil after saying it has none
 H.find_workspace = function(name, ws)
-  local found = vim.iter(HueyProjects.workspaces(name) or {}):find(function(w) return w.name == ws end)
-  if not found then H.notify(("%s has no workspace '%s'"):format(name, ws), 'ERROR') end
+  local found = vim
+    .iter(HueyProjects.workspaces(name) or {})
+    :find(function(w) return w.name == ws end)
+  if not found then
+    H.notify(("%s has no workspace '%s'"):format(name, ws), 'ERROR')
+  end
   return found
 end
 
@@ -986,7 +1116,9 @@ H.fd_items = function(lines)
 end
 
 -- Utilities ------------------------------------------------------------------
-H.notify = function(msg, level) vim.notify('projects: ' .. msg, vim.log.levels[level or 'INFO']) end
+H.notify = function(msg, level)
+  vim.notify('projects: ' .. msg, vim.log.levels[level or 'INFO'])
+end
 
 --- @private exported for 'tests/test_projects.lua'
 HueyProjects.H = H

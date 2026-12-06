@@ -150,7 +150,9 @@ H.encode_status = function(status)
     if status[key] then fields[#fields + 1] = key .. '=' .. status[key] end
   end
   for _, key in ipairs({ 'title', 'msg' }) do
-    if status[key] then fields[#fields + 1] = key .. '=' .. vim.base64.encode(status[key]) end
+    if status[key] then
+      fields[#fields + 1] = key .. '=' .. vim.base64.encode(status[key])
+    end
   end
   return '\27]7501;' .. table.concat(fields, ':') .. '\27\\'
 end
@@ -276,7 +278,9 @@ end
 --- @return boolean applied
 HueyTerm.report_buf = function(buf, record)
   if type(record) ~= 'table' or type(record.state) ~= 'string' then return false end
-  if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= 'terminal' then return false end
+  if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= 'terminal' then
+    return false
+  end
   if native[buf] then return false end
 
   H.apply(buf, H.from_record(record))

@@ -330,7 +330,10 @@ H.layout = function()
       vim.api.nvim_win_set_config(win, { hide = true })
     else
       local row = vim.api.nvim_win_get_config(win).row
-      vim.api.nvim_win_set_config(win, { relative = 'editor', row = row, col = col, hide = false })
+      vim.api.nvim_win_set_config(
+        win,
+        { relative = 'editor', row = row, col = col, hide = false }
+      )
       col = col + widths[i]
     end
   end
@@ -431,7 +434,8 @@ H.glyph = function(buf, lnum, running, agents)
   local counts = H.counts(agents)
   local state = vim.iter(status.states):find(function(s) return counts[s] end)
   if not state and running then state = 'idle' end
-  local chunk = state and { status.icon(state) .. ' ', status.hl[state] } or { '  ', 'Comment' }
+  local chunk = state and { status.icon(state) .. ' ', status.hl[state] }
+    or { '  ', 'Comment' }
   vim.api.nvim_buf_set_extmark(buf, H.ns, lnum, 0, {
     virt_text = { chunk },
     virt_text_pos = 'inline',
@@ -451,10 +455,13 @@ end
 --- @param workspace string?
 --- @return huey.Agent[]
 H.agents_in = function(project, workspace)
-  return vim.tbl_filter(function(g)
-    return (project == nil or g.server.project == project)
-      and (workspace == nil or g.server.workspace == workspace)
-  end, H.all)
+  return vim.tbl_filter(
+    function(g)
+      return (project == nil or g.server.project == project)
+        and (workspace == nil or g.server.workspace == workspace)
+    end,
+    H.all
+  )
 end
 
 --- How many of `agents` are in each state. An agent with no status yet
@@ -674,7 +681,8 @@ H.confirm = function(plans)
     local body = table.concat(lines, '\n')
     return #plans == 1 and body or (p.what .. '\n' .. body)
   end, plans)
-  local title = #plans == 1 and ('Synchronize %s?'):format(plans[1].what) or 'Synchronize?'
+  local title = #plans == 1 and ('Synchronize %s?'):format(plans[1].what)
+    or 'Synchronize?'
   local msg = ('%s\n\n%s'):format(title, table.concat(sections, '\n\n'))
   return vim.fn.confirm(msg, '&Yes\n&No', 1, 'Question') == 1
 end
@@ -689,7 +697,10 @@ H.plan_projects = function()
   local removed, added = H.diff_names(p.buf, p.names)
   local current = p.names[H.current_index() or 0]
   if vim.tbl_contains(removed, current) then
-    vim.notify("explorer: can't remove the current project; kept " .. current, vim.log.levels.WARN)
+    vim.notify(
+      "explorer: can't remove the current project; kept " .. current,
+      vim.log.levels.WARN
+    )
     removed = vim.tbl_filter(function(n) return n ~= current end, removed)
   end
   if #added > 0 then
@@ -724,7 +735,8 @@ H.synchronize = function()
     for key in vim.spairs(H.kept[kind]) do
       local pane = H.kept_pane(kind, key)
       if pane then
-        local plan = kind == 'agents' and H.plan_agents(pane) or H.plan_workspaces(pane)
+        local plan = kind == 'agents' and H.plan_agents(pane)
+          or H.plan_workspaces(pane)
         plans[#plans + 1] = plan
       end
     end
@@ -832,7 +844,9 @@ H.plan_workspaces = function(ws)
   local create, start = {}, {}
   for _, line in ipairs(added) do
     local name, prompt = H.split_workspace_line(line)
-    if not vim.tbl_contains(ws.names, name) and not vim.tbl_contains(create, name) then
+    if
+      not vim.tbl_contains(ws.names, name) and not vim.tbl_contains(create, name)
+    then
       create[#create + 1] = name
     end
     if prompt then start[#start + 1] = { name, prompt } end
@@ -849,7 +863,10 @@ H.plan_workspaces = function(ws)
       vim.log.levels.WARN
     )
   end
-  local delete = vim.tbl_filter(function(n) return not vim.tbl_contains(kept, n) end, removed)
+  local delete = vim.tbl_filter(
+    function(n) return not vim.tbl_contains(kept, n) end,
+    removed
+  )
 
   local changes = {}
   for _, name in ipairs(delete) do
@@ -955,7 +972,10 @@ H.new_workspaces = function(name)
   if not H.render_workspaces() then
     vim.api.nvim_buf_delete(buf, { force = true })
     H.workspaces = { names = {} }
-    vim.notify(('explorer: %s is not in a jj or git repo'):format(name), vim.log.levels.WARN)
+    vim.notify(
+      ('explorer: %s is not in a jj or git repo'):format(name),
+      vim.log.levels.WARN
+    )
     return
   end
   H.kept.workspaces[name] = H.workspaces
@@ -1048,11 +1068,13 @@ H.agent_columns = function(g, widths, now)
     local state = g.state and status.state(g) or ''
     local since = function(t) return ('%3s'):format(t and status.ago(now - t) or '') end
     chunks[#chunks + 1] = { status.pad(state, widths.state) .. ' ', hl }
-    chunks[#chunks + 1] = { since(g.changed) .. ' ' .. since(g.started) .. '  ', 'Comment' }
+    chunks[#chunks + 1] =
+      { since(g.changed) .. ' ' .. since(g.started) .. '  ', 'Comment' }
   end
   if widths.workspace then
     local label = g.server.label
-    chunks[#chunks + 1] = { status.pad(label, widths.workspace) .. '  ', 'Directory' }
+    chunks[#chunks + 1] =
+      { status.pad(label, widths.workspace) .. '  ', 'Directory' }
   end
   return chunks
 end
@@ -1074,7 +1096,9 @@ end
 --- @return [string, string][] chunks
 H.agent_details = function(g, widths)
   local msg = H.blocked_msg(g)
-  local prompt = g.prompt and g.prompt ~= g.text and H.truncate(g.prompt, prompt_max_width)
+  local prompt = g.prompt
+    and g.prompt ~= g.text
+    and H.truncate(g.prompt, prompt_max_width)
   local chunks = {}
   -- a blank reason still takes its column when a prompt follows it
   if msg ~= '' or (prompt and widths.msg > 0) then
@@ -1101,7 +1125,8 @@ H.render_agents = function()
   local now = os.time()
   -- `line` and `msg` are the widest agent line and blocked reason, so what
   -- follows them lines up
-  local widths = { state = 0, workspace = not single and 0 or nil, line = 0, msg = 0 }
+  local widths =
+    { state = 0, workspace = not single and 0 or nil, line = 0, msg = 0 }
   for _, g in ipairs(a.agents) do
     g.line = H.truncate(g.text, agent_max_width)
     widths.line = math.max(widths.line, vim.fn.strdisplaywidth(g.line))
@@ -1212,8 +1237,7 @@ H.plan_agents = function(a)
 
   local changes = {}
   for _, g in ipairs(removed) do
-    local where = single and ''
-      or ('  (%s)'):format(g.server.label)
+    local where = single and '' or ('  (%s)'):format(g.server.label)
     changes[#changes + 1] = { 'DELETE', g.text .. where }
   end
   for _, prompt in ipairs(create) do
@@ -1236,9 +1260,7 @@ H.open_agent = function()
   local agent = H.agent_under_cursor()
   if not agent then return end
   H.close()
-  vim.schedule(
-    function() agents.open(agent) end
-  )
+  vim.schedule(function() agents.open(agent) end)
 end
 
 --- Lines of agent pane `a` as last listed.
@@ -1316,7 +1338,8 @@ H.open_agents_pane = function(project, workspace)
     width = 20,
     height = 1,
     -- names `default` too, unlike `label`
-    title = project and (' Agents - %s/%s '):format(project, workspace or '*') or ' Agents ',
+    title = project and (' Agents - %s/%s '):format(project, workspace or '*')
+      or ' Agents ',
   })
   H.agents.win = win
   H.fit(H.agents)
@@ -1391,7 +1414,9 @@ H.refresh = function()
   local was = H.agent_under_cursor()
   H.render_agents()
   for i, g in ipairs(was and a.agents or {}) do
-    if g.server.addr == was.server.addr and g.bufnr == was.bufnr then vim.api.nvim_win_set_cursor(a.win, { i, 0 }) end
+    if g.server.addr == was.server.addr and g.bufnr == was.bufnr then
+      vim.api.nvim_win_set_cursor(a.win, { i, 0 })
+    end
   end
 end
 
@@ -1462,7 +1487,10 @@ end
 --- Reopens it when it is already open.
 HueyExplorer.open_workspaces = function()
   if not H.current_index() then
-    return vim.notify('explorer: not in a project: start nvim in a project folder, or add this one with :HueyProjectAdd', vim.log.levels.WARN)
+    return vim.notify(
+      'explorer: not in a project: start nvim in a project folder, or add this one with :HueyProjectAdd',
+      vim.log.levels.WARN
+    )
   end
   H.close()
   HueyExplorer.open()

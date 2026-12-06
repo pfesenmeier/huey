@@ -56,5 +56,9 @@ local sources = {}
 for _, m in ipairs(modules) do
   local input = sources[m] or { 'lua/huey/' .. m .. '.lua' }
   local output = 'doc/' .. (m == 'init' and 'huey' or 'huey-' .. m) .. '.txt'
-  minidoc.generate(input, output, { hooks = hooks, annotation_extractor = annotation_extractor })
+  minidoc.generate(
+    input,
+    output,
+    { hooks = hooks, annotation_extractor = annotation_extractor }
+  )
 end

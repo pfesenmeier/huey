@@ -131,7 +131,11 @@ H.start = function(o)
         timer:stop()
         timer:close()
         uv.fs_close(log)
-        H.report(buf, code == 0 and { state = 'done' } or { state = 'error', msg = 'exit ' .. code })
+        H.report(
+          buf,
+          code == 0 and { state = 'done' }
+            or { state = 'error', msg = 'exit ' .. code }
+        )
         -- closed before the exit is written, so the client knows if it is gone
         vim.schedule(function()
           H.close(buf)
@@ -149,16 +153,23 @@ H.start = function(o)
       if api.nvim_win_is_valid(w) then api.nvim_win_set_buf(w, prev) end
     end
     api.nvim_buf_delete(buf, { force = true })
-    local why = not ok and tostring(job) or ('not executable: ' .. tostring(o.argv[1]))
+    local why = not ok and tostring(job)
+      or ('not executable: ' .. tostring(o.argv[1]))
     return { failed = why }
   end
 
   vim.b[own].nvim_run_buf = buf
-  vim.b[buf].nvim_run = { owner = own, argv = o.argv, cwd = o.cwd, started = os.time() }
+  vim.b[buf].nvim_run =
+    { owner = own, argv = o.argv, cwd = o.cwd, started = os.time() }
   H.report(buf, { state = 'working', title = table.concat(o.argv, ' ') })
 
   -- the previous run is done with, unless it is still going (a dev server)
-  if prev and prev ~= buf and api.nvim_buf_is_valid(prev) and not H.is_running(prev) then
+  if
+    prev
+    and prev ~= buf
+    and api.nvim_buf_is_valid(prev)
+    and not H.is_running(prev)
+  then
     api.nvim_buf_delete(prev, { force = true })
   end
 
@@ -186,9 +197,7 @@ end
 
 --- Whether the user has run buffer `buf` open in the current window, so they
 --- can answer a prompt in it themselves.
-H.viewing = function(o)
-  return api.nvim_get_current_buf() == o.buf
-end
+H.viewing = function(o) return api.nvim_get_current_buf() == o.buf end
 
 H.commands = { start = H.start, stop = H.stop, viewing = H.viewing }
 
