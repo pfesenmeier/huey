@@ -152,16 +152,17 @@ HueyAgents.servers = function()
   }
 end
 
---- Agents in every server of |HueyAgents.servers()|, in that order. Every
---- server is asked at once, and one that does not answer within 2 seconds is
---- left out.
+--- Agents in every server of `servers`, in that order: by default those of
+--- |HueyAgents.servers()|. Every server is asked at once, and one that does
+--- not answer within 2 seconds is left out.
 ---
 --- With `on_done`, returns at once and passes the agents to it later, for
 --- polling in the background. Without, waits and returns them.
 ---@param on_done fun(agents: huey.Agent[])?
+---@param servers huey.Server[]? where to look, instead of |HueyAgents.servers()|
 ---@return huey.Agent[]?
-HueyAgents.list = function(on_done)
-  local servers = HueyAgents.servers()
+HueyAgents.list = function(on_done, servers)
+  servers = servers or HueyAgents.servers()
   local results, pending, out = {}, #servers, nil
   local finish = function()
     out = {}

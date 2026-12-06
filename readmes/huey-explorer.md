@@ -124,8 +124,8 @@ flowchart TB
 
 Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that. Needs
 `huey.projects` set up first, `huey.agents` (set it up only to change
-`agent_cmd`; leave its `servers` unset), and `huey.term` in every project server for
-agent states.
+`agent_cmd`; the explorer looks in the servers of `huey.projects`, whatever its
+`servers` says), and `huey.term` in every project server for agent states.
 
 ## Setup
 

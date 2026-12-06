@@ -28,8 +28,8 @@
 --- - |huey.projects|, for the projects, workspaces and servers. Set it up first
 ---   with |HueyProjects.setup()|; the explorer reads its config.
 --- - |huey.agents|, for the agents. It needs no setup unless you change
----   `agent_cmd` (see |HueyAgents.config|). Leave its `servers` unset, so it
----   lists the servers of |huey.projects|.
+---   `agent_cmd` (see |HueyAgents.config|). The explorer looks in the servers
+---   of |huey.projects|, whatever its `servers` says.
 --- - |huey.term| in every project server, for agent states. Without it agent
 ---   panes list only the agents the explorer started, with no state.
 --- - `jj` or `git` for workspaces, and `jjui` or `lazygit` for `J`.
@@ -449,11 +449,17 @@ H.glyph = function(buf, lnum, running, agents)
   })
 end
 
+--- The servers to look for agents in: those of |huey.projects|, which name
+--- the project and workspace each agent is in, whatever `servers` of
+--- |HueyAgents.config| says.
+--- @return { project: string, workspace: string, addr: string, label: string }[]
+H.servers = function() return projects.servers() end
+
 --- Re-reads every agent from the running servers, waiting for them. For
 --- what you just did; the timer reads in the background (`H.refresh()`).
 H.fetch = function()
   H.reads = H.reads + 1
-  H.all = agents.list()
+  H.all = agents.list(nil, H.servers())
   H.status_count = #H.all
 end
 
@@ -1423,7 +1429,7 @@ H.refresh = function()
     H.all = list
     H.status_count = #list
     H.redraw()
-  end)
+  end, H.servers())
 end
 
 --- Redraws every pane from the agents last read. Waits while a pane is being
@@ -1548,7 +1554,7 @@ H.status_fetch = function()
     if n == H.status_count then return end
     H.status_count = n
     vim.cmd.redrawstatus({ bang = true })
-  end)
+  end, H.servers())
 end
 
 --- Statusline section: an icon and the number of agents in every running
