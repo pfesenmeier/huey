@@ -94,17 +94,13 @@ Optional tools:
 
 Two [agent skills](skills/README.md) for a coding agent running in a Neovim
 terminal: `nvim-run` runs tests and builds in a terminal you can watch, and
-`nvim-state` reads your editor's buffers, selection and diagnostics. They
-work with any agent that reads `SKILL.md` folders: Claude Code, OpenCode, Pi
-and others.
+`nvim-state` reads your editor's buffers, selection and diagnostics.
 
 To install them, paste this into your agent:
 
 ```text
 Install the agent skills nvim-run and nvim-state from the skills/ folder of
-https://github.com/pfesenmeier/huey.nvim into your own user-level skills
-folder (Claude Code: ~/.claude/skills, OpenCode: ~/.config/opencode/skills,
-Pi: ~/.pi/agent/skills; for another agent, use its documented one).
+https://github.com/pfesenmeier/huey.nvim into your user-level skills folder.
 
 1. Find huey.nvim's skills/ folder. If Neovim has huey.nvim installed as a
    plugin, use its copy, so the skills update with the plugin. This prints
@@ -116,8 +112,8 @@ Pi: ~/.pi/agent/skills; for another agent, use its documented one).
    your skills folder, creating it if needed. If something of that name is
    already there, show me what it is and ask before replacing it.
 3. Check that each linked folder has a SKILL.md and an executable script
-   (nvim-run, nvim-state), and tell me where you installed them and that I
-   need to restart you to load them.
+   (nvim-run, nvim-state), and tell me where you installed them and whether
+   I need to restart you to load them.
 ```
 
 ## Principles
