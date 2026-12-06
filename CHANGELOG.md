@@ -22,6 +22,8 @@
   listed or sent Lua, and huey says why. This matters for the
   `$TMPDIR/nvim-projects-<user>` fallback without `$XDG_RUNTIME_DIR`, which
   another user on the machine could create first.
+- Removing a git worktree whose `git status` fails says why git failed,
+  not only that it did.
 - `vcs()` reads the filesystem instead of running `jj root` and `git
   rev-parse`, and listing the workspaces of every project (completion, the
   workspace picker) asks every repo at once. Completing a workspace over 7

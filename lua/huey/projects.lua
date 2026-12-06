@@ -109,6 +109,7 @@
 ---@tag HueyProjects
 
 local rpc = require('huey.rpc')
+local vcs = require('huey.vcs')
 
 local HueyProjects = {}
 local H = {}
@@ -457,7 +458,7 @@ end
 HueyProjects.vcs = function(name)
   local project = H.find(name)
   if not project then return end
-  return H.vcs_at(project.path)
+  return vcs.at(project.path)
 end
 
 --- Workspaces of project `name`, the `default` one first: jj workspaces or
@@ -500,7 +501,7 @@ HueyProjects.add_workspace = function(name, ws)
   end
   local path = vim.fs.joinpath(HueyProjects.config.workspace_dir, name, ws)
   vim.fn.mkdir(vim.fs.dirname(path), 'p')
-  local ok, err = H.vcs[kind].add(project.path, ws, path)
+  local ok, err = vcs[kind].add(project.path, ws, path)
   if not ok then return H.notify(err, 'ERROR') end
   return path
 end
@@ -538,10 +539,10 @@ HueyProjects.remove_workspace = function(name, ws, force)
     return refuse('its folder holds the project')
   end
   local kind = HueyProjects.vcs(name)
-  if kind == 'git' and exists then
-    local changes = H.git(found.path, { 'status', '--porcelain' })
-    if changes == nil then return refuse('`git status` failed in it') end
-    if changes ~= '' then
+  if exists then
+    local dirty, err = vcs[kind].dirty(found.path)
+    if dirty == nil then return refuse(err) end
+    if dirty then
       return refuse('it has uncommitted changes. Commit or stash them first')
     end
   end
@@ -553,7 +554,7 @@ HueyProjects.remove_workspace = function(name, ws, force)
     H.stop_one(sock)
   end
   local path = exists and found.path or nil
-  local ok, err = H.vcs[kind].remove(H.find(name).path, ws, path)
+  local ok, err = vcs[kind].remove(H.find(name).path, ws, path)
   if not ok then return H.notify(err, 'ERROR') end
   -- the folder may already be gone, which is fine
   if
@@ -583,7 +584,7 @@ HueyProjects.open_vcs_ui = function(name, ws)
       'WARN'
     )
   end
-  local prog = H.vcs[kind].ui
+  local prog = vcs[kind].ui
   if vim.fn.executable(prog) == 0 then
     return H.notify(('`%s` is not installed'):format(prog), 'WARN')
   end
@@ -1061,75 +1062,19 @@ end
 
 -- Workspaces -----------------------------------------------------------------
 
--- Starts `cmd` in `cwd` without waiting. Returns a function that waits for
--- it and returns stdout, or nil and the error when it fails or its program is
--- not installed.
-H.start = function(cwd, cmd)
-  local ok, proc = pcall(vim.system, cmd, { cwd = cwd, text = true })
-  return function()
-    if not ok then return nil, proc end
-    local out = proc:wait()
-    if out.code ~= 0 then return nil, vim.trim(out.stderr) end
-    return out.stdout
-  end
-end
-
--- Runs `cmd` in `cwd`, as `H.start()` does, and waits for it
-H.exec = function(cwd, cmd) return H.start(cwd, cmd)() end
-
-H.jj = function(root, args) return H.exec(root, H.vcs_cmd('jj', args)) end
-
-H.git = function(root, args) return H.exec(root, H.vcs_cmd('git', args)) end
-
--- Runs `prog args` in `root`; on failure returns nil and a message naming the
--- command, e.g. 'jj workspace add: ...'
-H.run_vcs = function(prog, root, args)
-  local out, err = H[prog](root, args)
-  if out then return out end
-  return nil, ('%s %s %s: %s'):format(prog, args[1], args[2] or '', err)
-end
-
--- The command line of `prog args`, as `H.jj()` and `H.git()` run it
-H.vcs_cmd = function(prog, args)
-  local base = prog == 'jj' and { 'jj', '--no-pager' } or { prog }
-  return vim.list_extend(base, args)
-end
-
--- Version control system of the folder at `path`: the nearest of it and its
--- parents holding `.jj` (jj) or else `.git` (git), as `jj root` and `git
--- rev-parse` find them, when that program is installed
-H.vcs_at = function(path)
-  if vim.fn.isdirectory(path) == 0 then return end
-  for _, kind in ipairs({ 'jj', 'git' }) do
-    if vim.fs.root(path, '.' .. kind) and vim.fn.executable(kind) == 1 then
-      return kind
-    end
-  end
-end
-
--- Workspaces of each project in `names` that is in a repo, by name. Asks
--- every repo at once, so listing many costs about as much as listing one.
--- Says why for each that fails.
+-- Workspaces of each project in `names` that is in a repo, by name, asking
+-- every repo at once (see `vcs.list()`). Says why for each that fails.
 H.workspaces_of = function(names)
-  local pending = {}
+  local repos = {}
   for _, name in ipairs(names) do
     local kind = HueyProjects.vcs(name)
-    if kind then
-      local args = H.vcs[kind].list_args
-      local wait = H.start(H.find(name).path, H.vcs_cmd(kind, args))
-      pending[name] = { kind = kind, args = args, wait = wait }
-    end
+    if kind then repos[name] = { kind = kind, root = H.find(name).path } end
   end
-  local out = {}
-  for name, p in pairs(pending) do
-    local stdout, err = p.wait()
-    if stdout then
-      out[name] = H.vcs[p.kind].parse(stdout)
-    else
-      H.notify(('%s %s %s: %s'):format(p.kind, p.args[1], p.args[2], err), 'ERROR')
-    end
+  local lists, errors = vcs.list(repos)
+  for _, err in pairs(errors) do
+    H.notify(err, 'ERROR')
   end
-  return out
+  return lists
 end
 
 -- Workspaces of every project, as `H.workspaces_of()` gives them
@@ -1137,104 +1082,6 @@ H.all_workspaces = function()
   local names = vim.tbl_map(function(p) return p.name end, HueyProjects.list())
   return H.workspaces_of(names)
 end
-
--- What each version control system does for workspaces. `list_args` lists
--- them, as `parse` reads its output. Every function runs in the project's
--- folder `root`; on failure it returns nil and why. `remove` gets the
--- workspace's folder, or nil when it is gone.
-H.vcs = {}
-
-H.vcs.jj = {
-  ui = 'jjui',
-
-  -- --ignore-working-copy: listing should not snapshot the working copy.
-  -- stringify: a bare name is quoted when it holds spaces or symbols.
-  list_args = {
-    'workspace',
-    'list',
-    '--ignore-working-copy',
-    '-T',
-    [[stringify(name) ++ "\t" ++ self.root() ++ "\n"]],
-  },
-
-  parse = function(out)
-    local list = {}
-    for line in vim.gsplit(out, '\n', { trimempty = true }) do
-      local ws, path = line:match('^(.-)\t(.*)$')
-      if ws then
-        table.insert(
-          list,
-          ws == 'default' and 1 or #list + 1,
-          { name = ws, path = vim.fs.normalize(path) }
-        )
-      end
-    end
-    return list
-  end,
-
-  -- `-r @-` pins the old default: newer jj starts a workspace on the closest
-  -- immutable commit, which has none of the project's files
-  add = function(root, ws, path)
-    return H.run_vcs(
-      'jj',
-      root,
-      { 'workspace', 'add', '--name', ws, '-r', '@-', path }
-    )
-  end,
-
-  -- jj keeps the working copy's commit, but only holds the changes it has
-  -- seen: forgetting looks at no folder, and the folder is deleted next. So
-  -- any jj command in the folder first records edits made since jj last ran
-  -- there. When it fails (e.g. a stale working copy) nothing is removed.
-  remove = function(root, ws, path)
-    if path then
-      local _, err = H.run_vcs('jj', path, { 'status' })
-      if err then return nil, "couldn't record its changes, so kept it: " .. err end
-    end
-    return H.run_vcs('jj', root, { 'workspace', 'forget', ws })
-  end,
-}
-
--- A git worktree's name is its folder's name: worktrees made here live at
--- `<workspace_dir>/<project>/<name>`. The main worktree is `default`.
-H.vcs.git = {
-  ui = 'lazygit',
-
-  list_args = { 'worktree', 'list', '--porcelain' },
-
-  parse = function(out)
-    local list = {}
-    -- one block per worktree, separated by blank lines
-    for block in vim.gsplit(out, '\n\n', { plain = true, trimempty = true }) do
-      local path = block:match('^worktree (.-)\n') or block:match('^worktree (.*)$')
-      if path and not block:find('\nbare') then
-        path = vim.fs.normalize(path)
-        list[#list + 1] =
-          { name = #list == 0 and 'default' or vim.fs.basename(path), path = path }
-      end
-    end
-    return list
-  end,
-
-  -- Checks out branch `ws`, made from the project's HEAD when it does not exist
-  -- yet. Branch names can't hold spaces, so those become dashes.
-  add = function(root, ws, path)
-    local branch = ws:gsub('%s+', '-')
-    local exists = H.git(
-      root,
-      { 'show-ref', '--verify', '--quiet', 'refs/heads/' .. branch }
-    ) ~= nil
-    local args = exists and { 'worktree', 'add', path, branch }
-      or { 'worktree', 'add', '-b', branch, path }
-    return H.run_vcs('git', root, args)
-  end,
-
-  -- Keeps the branch. A worktree whose folder is gone is only pruned.
-  remove = function(root, _, path)
-    if not path then return H.run_vcs('git', root, { 'worktree', 'prune' }) end
-    return H.run_vcs('git', root, { 'worktree', 'remove', path })
-  end,
-}
 
 -- Workspace `ws` of project `name`, or nil after saying it has none
 H.find_workspace = function(name, ws)
