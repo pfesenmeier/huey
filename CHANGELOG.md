@@ -10,10 +10,8 @@
 
 ### huey.presentation
 
-- New module: a folder of Markdown files as slides in a floating window,
-  moved through with `h`/`l` or the arrow keys.
-- Slides can start with front matter, which is not shown. `center: true`
-  centers a slide; the `center` option sets the default.
+- Moved to [outland.nvim](https://github.com/pfesenmeier/outland.nvim), for
+  experimental plugins, as `outland.presentation`.
 
 ### Claude Code plugin
 
