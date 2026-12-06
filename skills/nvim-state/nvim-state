@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nvim -l
--- Prints the state of the nvim this Claude session runs inside, over $NVIM.
+-- Prints the state of the nvim this agent session runs inside, over $NVIM.
 -- Usage: nvim-state [summary | lines [buf] [first] [last] | selection | diagnostics [buf|all] | quickfix]
 --
 -- Runs under `nvim -l` and talks RPC rather than using `nvim --remote-expr`,
@@ -14,7 +14,7 @@ end
 local self_path = vim.uv.fs_realpath(debug.getinfo(1, 'S').source:sub(2))
 local script = vim.fs.joinpath(vim.fs.dirname(self_path), 'state.lua')
 
--- This process and its ancestors, so nvim can tell which terminal is Claude's
+-- This process and its ancestors, so nvim can tell which terminal is the agent's
 local pids = {}
 local pid = vim.fn.getpid()
 while pid and pid > 1 do

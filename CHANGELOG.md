@@ -13,11 +13,12 @@
 - Moved to [outland.nvim](https://github.com/pfesenmeier/outland.nvim), for
   experimental plugins, as `outland.presentation`.
 
-### Claude Code plugin
+### Agent skills
 
 - New: the `nvim-run` and `nvim-state` skills, moved out of a personal
-  config, as the plugin `huey` in `claude/`. The repo is its marketplace:
-  `claude plugin install huey@huey`.
+  config, in `skills/`. They work with any agent that reads `SKILL.md`
+  folders (Claude Code, OpenCode, Pi); the README has a block to paste into
+  your agent to install them.
 
 ### huey.agents
 

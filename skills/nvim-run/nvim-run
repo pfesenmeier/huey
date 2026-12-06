@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nvim -l
--- Runs a command in a terminal buffer of the nvim this Claude session runs
+-- Runs a command in a terminal buffer of the nvim this agent session runs
 -- inside, so the user can watch it, and streams its output to stdout with
 -- terminal escape codes removed. Exits with the command's exit code.
 -- Usage: nvim-run <cmd> [args...]
@@ -74,7 +74,7 @@ H.direct = function()
   os.exit(res.code ~= 0 and res.code or (res.signal ~= 0 and 128 + res.signal or 0))
 end
 
---- This process and its ancestors, so nvim can tell which terminal is Claude's.
+--- This process and its ancestors, so nvim can tell which terminal is the agent's.
 H.ancestors = function()
   local pids = {}
   local pid = vim.fn.getpid()
@@ -124,7 +124,7 @@ if res.failed then
   os.exit(127)
 end
 
--- Ctrl-C or a kill from Claude Code stops the job too. If this process is
+-- Ctrl-C or a kill from the agent stops the job too. If this process is
 -- killed outright, nvim's watchdog notices and stops it instead.
 local interrupted
 for name, code in pairs({ sigint = 130, sigterm = 143, sighup = 129 }) do

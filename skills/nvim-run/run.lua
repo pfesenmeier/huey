@@ -106,7 +106,7 @@ end
 ---   should run the command itself, `{ failed = why }` when it can't run at all
 H.start = function(o)
   local own = H.own_terminal(o.pids)
-  if not own then return { fallback = 'Claude terminal not found in nvim' } end
+  if not own then return { fallback = 'agent terminal not found in nvim' } end
 
   local prev = vim.b[own].nvim_run_buf
   local buf = api.nvim_create_buf(true, false)

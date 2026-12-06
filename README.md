@@ -90,16 +90,30 @@ Optional tools:
 - `fd` to list folders when adding a project; otherwise you type a path.
 - `jjui` or `lazygit` for `J` in the explorer.
 
-## Claude Code skills
+## Agent skills
 
-A [Claude Code plugin](claude/README.md) with two skills for Claude Code
-running in a Neovim terminal: `/huey:nvim-run` runs tests and builds in a
-terminal you can watch, and `/huey:nvim-state` reads your editor's buffers,
-selection and diagnostics. It installs separately:
+Two [agent skills](skills/README.md) for a coding agent running in a Neovim
+terminal: `nvim-run` runs tests and builds in a terminal you can watch, and
+`nvim-state` reads your editor's buffers, selection and diagnostics.
 
-```sh
-claude plugin marketplace add pfesenmeier/huey.nvim
-claude plugin install huey@huey
+To install them, paste this into your agent:
+
+```text
+Install the agent skills nvim-run and nvim-state from the skills/ folder of
+https://github.com/pfesenmeier/huey.nvim into your user-level skills folder.
+
+1. Find huey.nvim's skills/ folder. If Neovim has huey.nvim installed as a
+   plugin, use its copy, so the skills update with the plugin. This prints
+   <copy>/skills/nvim-run/SKILL.md, or nothing:
+     nvim --headless -c 'lua io.write(vim.api.nvim_get_runtime_file("skills/nvim-run/SKILL.md", false)[1] or "")' +q
+   If it prints nothing, clone the repo and use its skills/ folder:
+     git clone --depth 1 https://github.com/pfesenmeier/huey.nvim ~/.local/share/huey.nvim
+2. Symlink the nvim-run and nvim-state folders from that skills/ folder into
+   your skills folder, creating it if needed. If something of that name is
+   already there, show me what it is and ask before replacing it.
+3. Check that each linked folder has a SKILL.md and an executable script
+   (nvim-run, nvim-state), and tell me where you installed them and whether
+   I need to restart you to load them.
 ```
 
 ## Principles

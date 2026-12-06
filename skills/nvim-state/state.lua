@@ -1,9 +1,9 @@
 -- Runs inside the user's nvim (loaded with `dofile` over --remote-expr) and
--- returns a plain-text report of the editor state for Claude to read.
+-- returns a plain-text report of the editor state for the agent to read.
 --
--- Claude runs in one of nvim's terminal buffers, so while the user types to
--- Claude the current window is Claude's own terminal. The window they were in
--- before that (`wincmd p`) is the one they mean by "this file".
+-- The agent runs in one of nvim's terminal buffers, so while the user types
+-- to the agent the current window is the agent's own terminal. The window
+-- they were in before that (`wincmd p`) is the one they mean by "this file".
 
 local api, fn = vim.api, vim.fn
 
@@ -34,7 +34,7 @@ H.own_terminal = function(pids)
   end
 end
 
---- The window the user means: the current one, unless that is Claude's own
+--- The window the user means: the current one, unless that is the agent's own
 --- terminal, in which case the previous window of the same tab.
 H.focus_win = function(own)
   local cur = api.nvim_get_current_win()
@@ -130,7 +130,7 @@ H.summary = function(pids)
 
   add('cwd: ' .. fn.fnamemodify(fn.getcwd(), ':~'))
   add('mode: ' .. api.nvim_get_mode().mode)
-  add('claude terminal: ' .. (own and ('buf ' .. own) or 'not found'))
+  add('agent terminal: ' .. (own and ('buf ' .. own) or 'not found'))
 
   add('')
   if buf then
@@ -182,7 +182,7 @@ H.summary = function(pids)
   for _, w in ipairs(api.nvim_tabpage_list_wins(0)) do
     local tags = {}
     if w == win then table.insert(tags, 'focus') end
-    if api.nvim_win_get_buf(w) == own then table.insert(tags, 'this claude') end
+    if api.nvim_win_get_buf(w) == own then table.insert(tags, 'this agent') end
     add(H.win_line(w, tags))
   end
 
@@ -210,7 +210,7 @@ H.summary = function(pids)
     local flags = {}
     if info.changed == 1 then table.insert(flags, 'modified') end
     if info.hidden == 1 then table.insert(flags, 'hidden') end
-    if b == own then table.insert(flags, 'this claude') end
+    if b == own then table.insert(flags, 'this agent') end
     local counts = H.diag_counts(b)
     if counts ~= '' then table.insert(flags, counts) end
     add(
