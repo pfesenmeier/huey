@@ -27,6 +27,9 @@
   frame could stay on whatever text later took its place, so a click there
   opened that link's file. A newer frame's link now replaces every older
   mark of its URI.
+- `get_link(buf, row, col)` gives the URI of the link at a position, and
+  `get_links(buf)` every link of a terminal with its range, so links can be
+  scripted without a click.
 
 ### huey.projects
 

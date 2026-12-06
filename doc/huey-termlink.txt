@@ -121,6 +121,35 @@ this nvim starts, so they link even though they don't know nvim's terminal.
 the button returns to Terminal mode. A drag still ends in Visual mode.
 
 ------------------------------------------------------------------------------
+                                                       *HueyTermLink.get_link()*
+                  `HueyTermLink.get_link`({buf}, {row}, {col})
+URI of the link at a position of terminal `buf`, if any: the newest one
+there whose text is still what it linked. Positions count from 0, as
+|nvim_buf_get_extmarks()| does; `col` is a byte offset.
+Parameters ~
+{buf} `(integer)`
+{row} `(integer)` 0-based
+{col} `(integer)` 0-based byte offset
+Return ~
+`(string)` `(optional)`
+Usage ~
+>lua
+  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+  HueyTermLink.get_link(0, row - 1, col)
+<
+------------------------------------------------------------------------------
+                                                      *HueyTermLink.get_links()*
+                        `HueyTermLink.get_links`({buf})
+Every link of terminal `buf`, top to bottom: its URI and the range it
+covers, as `{ uri, row, col, end_row, end_col }`, counted from 0 as
+|HueyTermLink.get_link()| counts them (`end_col` is exclusive). A link
+whose text was since overwritten is gone.
+Parameters ~
+{buf} `(integer)`
+Return ~
+`({ uri: string, row: integer, col: integer, end_row: integer, end_col: integer }[])`
+
+------------------------------------------------------------------------------
                                                            *HueyTermLink.open()*
                       `HueyTermLink.open`({target}, {win})
 Puts the file in the window the click came from, replacing the terminal.
