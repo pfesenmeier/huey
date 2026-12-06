@@ -6,7 +6,8 @@
 make deps   # clone mini.nvim into deps/, for tests and help generation
 ```
 
-Needs Neovim 0.12 or later, [StyLua](https://github.com/JohnnyMorganz/StyLua),
+Needs Neovim 0.12 or later, [StyLua](https://github.com/JohnnyMorganz/StyLua)
+2.6.0 (the version CI checks with),
 and `jj` for the tests that build jj repos (they skip without it).
 
 ## Making a change

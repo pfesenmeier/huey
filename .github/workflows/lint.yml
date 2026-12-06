@@ -13,8 +13,9 @@ jobs:
       - uses: JohnnyMorganz/stylua-action@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          version: latest
-          args: --check lua tests scripts
+          # pinned, so a stylua release can't fail lint with no change here
+          version: 2.6.0
+          args: --check lua tests scripts skills
 
   docs:
     name: Help is up to date
