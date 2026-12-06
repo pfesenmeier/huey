@@ -1,12 +1,12 @@
-# huey.term
+# plex.term
 
 ### Agent status in terminal buffers
 
-See more details in [Features](#features) and [Documentation](../doc/huey-term.txt).
+See more details in [Features](#features) and [Documentation](../doc/plex-term.txt).
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). See its
+⦿ This is a part of [plex](https://github.com/pfesenmeier/plex.nvim). See its
 page for installation, dependencies and common design principles.
 
 ---
@@ -22,9 +22,9 @@ page for installation, dependencies and common design principles.
 - Tells your terminal emulator the most urgent status of all terminals, so
   its tab can show it: those of the nvim your UI is attached to. After
   `:connect` to another, the tab shows that one's.
-- Fires `User HueyTermStatus` with `{ buf, status }` on every change, and lets
+- Fires `User PlexTermStatus` with `{ buf, status }` on every change, and lets
   a task runner that owns a terminal report for it with
-  `HueyTerm.report_buf()`.
+  `PlexTerm.report_buf()`.
 
 ## Protocol
 
@@ -43,34 +43,34 @@ ESC ] 7501 ; key=value:key=value ESC \
 | `id` | a sub-record, ignored |
 
 Any agent that speaks this protocol gets the same icons, notifications and
-listing in huey.projects and huey.explorer; nothing is specific to Claude
+listing in plex.projects and plex.explorer; nothing is specific to Claude
 Code. One that doesn't can be wrapped by a program that reports for it, or
-report from Lua with `HueyTerm.report_buf()`.
+report from Lua with `PlexTerm.report_buf()`.
 
 Not supported on Windows: ConPTY, which nvim's terminal runs on there, drops
 OSC 7501.
 
 ## Installation
 
-Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that. Needs no
+Part of [plex](https://github.com/pfesenmeier/plex.nvim); install that. Needs no
 other module.
 
 ## Setup
 
 ```lua
-require('huey.term').setup()
+require('plex.term').setup()
 
 -- Show the icons in 'mini.tabline'
 require('mini.tabline').setup({
   format = function(buf_id, label)
-    local icon = HueyTerm.get_icon(buf_id)
+    local icon = PlexTerm.get_icon(buf_id)
     return MiniTabline.default_format(buf_id, label) .. (icon and icon .. ' ' or '')
   end,
 })
 ```
 
 It has no config. Set it up in every project server too, so
-[huey.projects](huey-projects.md) and [huey.explorer](huey-explorer.md) can
+[plex.projects](plex-projects.md) and [plex.explorer](plex-explorer.md) can
 show agent states.
 
 ## Similar plugins

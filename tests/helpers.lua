@@ -132,7 +132,7 @@ end
 --- @return string
 Helpers.git = function(root, ...)
   local cmd =
-    { 'git', '-c', 'user.name=huey', '-c', 'user.email=huey@example.com', ... }
+    { 'git', '-c', 'user.name=plex', '-c', 'user.email=plex@example.com', ... }
   local out = vim.system(cmd, { cwd = root, text = true }):wait()
   if out.code ~= 0 then
     error(('git %s: %s'):format(table.concat({ ... }, ' '), out.stderr))

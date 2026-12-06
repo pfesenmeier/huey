@@ -45,9 +45,9 @@ local stop_servers = function()
   servers = {}
 end
 
---- Sets up 'huey.projects' over real project folders and 'huey.agents' with
+--- Sets up 'plex.projects' over real project folders and 'plex.agents' with
 --- an agent that prints its prompt and stays running. `_G.projects` and
---- `_G.ha` are the modules. `huey.internal.rpc`'s `connect` is stubbed to
+--- `_G.ha` are the modules. `plex.internal.rpc`'s `connect` is stubbed to
 --- record each address it moves the UI to in `_G.connected`; the real one is
 --- `_G.real_connect`. `_G.addr(label)` is the address of a project server.
 --- @return string root
@@ -63,9 +63,9 @@ local setup_live = function()
   child.lua(
     [[
     local o = ...
-    _G.projects = require('huey.projects')
+    _G.projects = require('plex.projects')
     _G.projects.setup({ store = o.root .. '/projects.json', server_dir = o.root .. '/servers' })
-    local rpc = require('huey.internal.rpc')
+    local rpc = require('plex.internal.rpc')
     _G.connected, _G.real_connect = {}, rpc.connect
     rpc.connect = function(addr)
       if not rpc.is_self(addr) then table.insert(_G.connected, addr) end
@@ -74,7 +74,7 @@ local setup_live = function()
       local name, ws = label:match('^([^/]+)/(.+)$')
       return _G.projects.H.sock_for(name or label, ws)
     end
-    _G.ha = require('huey.agents')
+    _G.ha = require('plex.agents')
     _G.ha.setup({ agent_cmd = { 'sh', '-c', 'echo "$0"; sleep 30' } })
   ]],
     { { root = root } }
@@ -105,7 +105,7 @@ local T = new_set({
 })
 
 -- Real terminal buffers ('buftype' cannot be set to 'terminal' by hand), with
--- `HueyTerm` stubbed to read icons from `_G.icons` and agents from
+-- `PlexTerm` stubbed to read icons from `_G.icons` and agents from
 -- `_G.agents` so a test can change them.
 local add_term_code = [[
   local icon, title, agent = ...
@@ -113,9 +113,9 @@ local add_term_code = [[
   if icon == vim.NIL then icon = nil end
   if title == vim.NIL then title = nil end
   _G.icons, _G.agents = _G.icons or {}, _G.agents or {}
-  -- the state each icon stands for, as huey.internal.status draws them
+  -- the state each icon stands for, as plex.internal.status draws them
   local states = { ['∿'] = 'working', ['⏸'] = 'blocked', ['●'] = 'done', ['⊘'] = 'error', ['·'] = 'idle' }
-  _G.HueyTerm = _G.HueyTerm or {
+  _G.PlexTerm = _G.PlexTerm or {
     get_icon = function(b) return _G.icons[b] end,
     get_status = function(b)
       local state = states[_G.icons[b] or '']
@@ -242,9 +242,9 @@ T['M.list()']['says which servers answered'] = function()
   eq(answered, { [child.lua_get("_G.addr('beta')")] = true })
 end
 
-T['M.list()']['skips a server without HueyTerm'] = function()
+T['M.list()']['skips a server without PlexTerm'] = function()
   local root = setup_live()
-  start_server(root, 'beta') -- `--clean`, so no HueyTerm
+  start_server(root, 'beta') -- `--clean`, so no PlexTerm
   local delta = start_server(root, 'delta')
   local term = add_term(delta, '∿')
   eq(listed(), { { 'delta', term.name } })
@@ -281,7 +281,7 @@ T['M.open()']['shows a local terminal without connecting'] = function()
   child.cmd('enew')
   -- the real `connect`, with `vim.cmd('...')` recorded; `vim.cmd.buffer` still works
   child.lua([[
-    require('huey.internal.rpc').connect = _G.real_connect
+    require('plex.internal.rpc').connect = _G.real_connect
     _G.cmds = {}
     local cmd = vim.cmd
     vim.cmd = setmetatable({}, {
@@ -333,7 +333,7 @@ T['M.add()']['starts a terminal in its own server in process'] = function()
   local before = child.api.nvim_get_current_buf()
   local buf = add('alpha', 'hi')
   eq(child.api.nvim_get_current_buf(), before)
-  eq(child.lua_get('vim.b[...].huey_prompt', { buf }), 'hi')
+  eq(child.lua_get('vim.b[...].plex_prompt', { buf }), 'hi')
   eq(#agents_of('alpha'), 1)
 end
 
@@ -365,7 +365,7 @@ T['M.add()']['reports the status of the agent'] = function()
     'nvim_exec_lua',
     [[
     local buf = ...
-    _G.HueyTerm.get_status = function(b)
+    _G.PlexTerm.get_status = function(b)
       if b ~= buf then return end
       return { state = 'blocked', kind = 'permission', msg = 'run rm?', started = 10, changed = 20 }
     end
@@ -452,7 +452,7 @@ T['M.add()']['shows the title the status reports over the terminal title'] = fun
     'nvim_exec_lua',
     [[
     local buf = ...
-    _G.HueyTerm.get_status = function(b)
+    _G.PlexTerm.get_status = function(b)
       if b == buf then return { state = 'working', title = 'Status title', app = 'codex' } end
     end
   ]],
@@ -549,17 +549,17 @@ T['M.list()']['lists the servers that `servers` gives'] = function()
   eq(child.lua_get('_G.ha.list()[1].bufnr'), term.bufnr)
 end
 
-T['without huey.projects'] = new_set()
+T['without plex.projects'] = new_set()
 
---- Sets up only 'huey.agents', with the agent of `setup_live()`.
+--- Sets up only 'plex.agents', with the agent of `setup_live()`.
 local setup_alone = function()
   child.lua([[
-    _G.ha = require('huey.agents')
+    _G.ha = require('plex.agents')
     _G.ha.setup({ agent_cmd = { 'sh', '-c', 'echo "$0"; sleep 30' } })
   ]])
 end
 
-T['without huey.projects']['starts, lists and stops agents in this nvim'] = function()
+T['without plex.projects']['starts, lists and stops agents in this nvim'] = function()
   setup_alone()
   local before = child.api.nvim_get_current_buf()
   local buf = child.lua_get([[_G.ha.add(nil, 'hi')]])
@@ -571,10 +571,10 @@ T['without huey.projects']['starts, lists and stops agents in this nvim'] = func
   eq(list[1].server, { addr = child.v.servername, label = label })
   eq(child.lua_get('_G.ha.remove(_G.ha.list()[1])'), true)
   eq(child.api.nvim_buf_is_valid(buf), false)
-  eq(child.lua_get('package.loaded["huey.projects"] == nil'), true)
+  eq(child.lua_get('package.loaded["plex.projects"] == nil'), true)
 end
 
-T['without huey.projects']['opens an agent without connecting'] = function()
+T['without plex.projects']['opens an agent without connecting'] = function()
   setup_alone()
   local buf = child.lua_get([[_G.ha.add(nil, 'hi')]])
   child.lua('_G.ha.open(_G.ha.list()[1])')
@@ -585,13 +585,13 @@ T['setup()'] = new_set()
 
 T['setup()']['creates the global and merges config'] = function()
   setup_live()
-  eq(child.lua_get('HueyAgents == _G.ha'), true)
+  eq(child.lua_get('PlexAgents == _G.ha'), true)
   eq(
-    child.lua_get('HueyAgents.config.agent_cmd'),
+    child.lua_get('PlexAgents.config.agent_cmd'),
     { 'sh', '-c', 'echo "$0"; sleep 30' }
   )
   child.lua('_G.ha.setup()')
-  eq(child.lua_get('HueyAgents.config.agent_cmd'), { 'claude' })
+  eq(child.lua_get('PlexAgents.config.agent_cmd'), { 'claude' })
 end
 
 return T

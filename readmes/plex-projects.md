@@ -1,12 +1,12 @@
-# huey.projects
+# plex.projects
 
 ### One nvim server per workspace
 
-See more details in [Features](#features) and [Documentation](../doc/huey-projects.txt).
+See more details in [Features](#features) and [Documentation](../doc/plex-projects.txt).
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). See its
+⦿ This is a part of [plex](https://github.com/pfesenmeier/plex.nvim). See its
 page for installation, dependencies and common design principles.
 
 ---
@@ -14,7 +14,7 @@ page for installation, dependencies and common design principles.
 ## Features
 
 - A list of projects: folders you work in, each with a name, added with
-  `:HueyProjectAdd` to a JSON file every nvim shares.
+  `:PlexProjectAdd` to a JSON file every nvim shares.
 - One headless nvim server per workspace of each project, started on
   demand and listening on `<server_dir>/<project>/<workspace>.sock`.
   Workspaces are jj workspaces in a jj repo and git worktrees in any other
@@ -26,8 +26,8 @@ page for installation, dependencies and common design principles.
   `<workspace_dir>/<project>/<workspace>`.
 - Runs Lua in any workspace's server over RPC, with `run()`, and lists the
   running servers with their addresses, with `servers()`.
-  [huey.agents](huey-agents.md) lists agents in those servers, and
-  [huey.explorer](huey-explorer.md) is built on both.
+  [plex.agents](plex-agents.md) lists agents in those servers, and
+  [plex.explorer](plex-explorer.md) is built on both.
 - Pickers for workspaces and folders to add. They use
   [mini.pick](https://github.com/nvim-mini/mini.pick) when it is set up, and
   `vim.ui.select()` otherwise.
@@ -36,14 +36,14 @@ page for installation, dependencies and common design principles.
 
 | Command | Action |
 | --- | --- |
-| `:HueyProjectAdd [dir]` | Add `dir` as a project, or pick a folder under home |
-| `:HueyProjectConnect <workspace>` | Move your UI to a workspace, starting its nvim if needed |
-| `:HueyProjectStop[!] <workspace>` | Stop a workspace's nvim, or every one of a project |
-| `:HueyProjectQuit` | Stop this workspace's nvim and move to the next running one |
-| `:HueyProjectRemove[!] <project>` | Drop a project from the list, stopping its nvims |
-| `:HueyProjectAddWorkspace[!] <workspace>` | Create a workspace; with `!` move your UI to it |
-| `:HueyProjectRemoveWorkspace[!] <workspace>` | Stop a workspace's nvim and delete its folder |
-| `:HueyProjectVcs [workspace]` | Show jjui or lazygit in a workspace, the current one by default |
+| `:PlexProjectAdd [dir]` | Add `dir` as a project, or pick a folder under home |
+| `:PlexProjectConnect <workspace>` | Move your UI to a workspace, starting its nvim if needed |
+| `:PlexProjectStop[!] <workspace>` | Stop a workspace's nvim, or every one of a project |
+| `:PlexProjectQuit` | Stop this workspace's nvim and move to the next running one |
+| `:PlexProjectRemove[!] <project>` | Drop a project from the list, stopping its nvims |
+| `:PlexProjectAddWorkspace[!] <workspace>` | Create a workspace; with `!` move your UI to it |
+| `:PlexProjectRemoveWorkspace[!] <workspace>` | Stop a workspace's nvim and delete its folder |
+| `:PlexProjectVcs [workspace]` | Show jjui or lazygit in a workspace, the current one by default |
 
 The stop and remove commands refuse an nvim with unsaved changes; with `!`
 they discard them.
@@ -51,8 +51,8 @@ they discard them.
 Name a workspace `<project>/<workspace>` (`app/login`), or just `<project>`
 for its `default` one.
 The two workspace commands also take a bare workspace name for one in the
-current project: `:HueyProjectAddWorkspace login`. None of them needs
-[huey.explorer](huey-explorer.md).
+current project: `:PlexProjectAddWorkspace login`. None of them needs
+[plex.explorer](plex-explorer.md).
 
 ## Workspaces: jj or git
 
@@ -70,7 +70,7 @@ which is also a git repo, uses jj.
 
 ## Installation
 
-Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that.
+Part of [plex](https://github.com/pfesenmeier/plex.nvim); install that.
 
 Optional: `jj` or `git` for workspaces, `fd` to list folders when adding a
 project, mini.pick for richer pickers, `jjui` or `lazygit` for `J` in the
@@ -79,16 +79,16 @@ explorer.
 ## Setup
 
 ```lua
-require('huey.projects').setup()
+require('plex.projects').setup()
 ```
 
-Then add projects with `:HueyProjectAdd`. To keep the list with your
+Then add projects with `:PlexProjectAdd`. To keep the list with your
 dotfiles, point `store` at a file there.
 
 It creates no mappings. Suggested ones:
 
 ```lua
-local p = require('huey.projects')
+local p = require('plex.projects')
 vim.keymap.set('n', '<Leader>pa', p.pick_add, { desc = 'Add project' })
 vim.keymap.set('n', '<Leader>fw', p.pick, { desc = 'Workspaces' })
 vim.keymap.set('n', '<Leader>wq', p.quit, { desc = 'Quit workspace' })
@@ -98,7 +98,7 @@ vim.keymap.set('n', '<Leader>wq', p.quit, { desc = 'Quit workspace' })
 
 ```lua
 {
-  -- JSON list of projects that `:HueyProjectAdd` appends to
+  -- JSON list of projects that `:PlexProjectAdd` appends to
   store = vim.fn.stdpath('data') .. '/projects.json',
 
   -- Where each workspace's nvim listens ($TMPDIR/nvim-projects-<user>

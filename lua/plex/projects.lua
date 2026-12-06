@@ -1,4 +1,4 @@
---- *huey.projects* One nvim server per workspace
+--- *plex.projects* One nvim server per workspace
 ---
 --- MIT License Copyright (c) 2026 Paul Fesenmeier
 ---
@@ -7,7 +7,7 @@
 --- Features:
 ---
 --- - A list of projects: folders you work in, each with a name, added with
----   `:HueyProjectAdd` to a JSON file every nvim shares.
+---   `:PlexProjectAdd` to a JSON file every nvim shares.
 ---
 --- - One headless nvim server per workspace of each project, started when
 ---   needed. A workspace is a jj workspace or a git worktree; the project's
@@ -21,8 +21,8 @@
 --- - Creates and removes workspaces outside the repo, in
 ---   `<workspace_dir>/<project>/<workspace>`.
 ---
---- - Runs Lua in any workspace's server, with |HueyProjects.run()|.
----   |huey.agents| and |huey.explorer| are built on this.
+--- - Runs Lua in any workspace's server, with |PlexProjects.run()|.
+---   |plex.agents| and |plex.explorer| are built on this.
 ---
 --- - Pickers for workspaces and for folders to add.
 ---
@@ -39,94 +39,94 @@
 ---
 --- # Dependencies ~
 ---
---- Needs no other huey module and no other plugin.
+--- Needs no other plex module and no other plugin.
 ---
 --- - 'mini.pick', when set up, for the pickers. Otherwise they use
 ---   |vim.ui.select()|.
 --- - `jj` or `git` for workspaces. A jj repo uses jj workspaces, any other
 ---   git repo git worktrees. In a folder in neither, a project has only its
 ---   `default` workspace.
---- - `fd` for the folder list of |HueyProjects.pick_add()|. Without it and
+--- - `fd` for the folder list of |PlexProjects.pick_add()|. Without it and
 ---   'mini.pick', it asks for a path.
 ---
 --- # Setup ~
 ---
---- This module needs a setup with `require('huey.projects').setup({})`
+--- This module needs a setup with `require('plex.projects').setup({})`
 --- (replace `{}` with your `config` table). It creates the global Lua table
---- `HueyProjects`, which you can use for scripting or manually (with
---- `:lua HueyProjects.*`), and the commands below.
+--- `PlexProjects`, which you can use for scripting or manually (with
+--- `:lua PlexProjects.*`), and the commands below.
 ---
---- See |HueyProjects.config| for `config` structure and default values.
+--- See |PlexProjects.config| for `config` structure and default values.
 ---
 --- Set it up early (not lazily) when a start screen lists projects: >lua
 ---
 ---   require('mini.starter').setup({
----     items = { HueyProjects.starter_items },
+---     items = { PlexProjects.starter_items },
 ---   })
 --- <
 --- # Commands ~
 ---
---- - `:HueyProjectAdd [dir]` - add `dir` as a project named after its folder,
+--- - `:PlexProjectAdd [dir]` - add `dir` as a project named after its folder,
 ---   or pick a folder under home (`fd`, up to 4 levels deep, skipping hidden
 ---   folders, `Library`, `node_modules` and anything gitignored). A name
 ---   already in use gets its parent folder prefixed (`work-api`).
---- - `:HueyProjectConnect <label>` - move the UI to that workspace, starting
+--- - `:PlexProjectConnect <label>` - move the UI to that workspace, starting
 ---   its server if needed.
---- - `:HueyProjectStop[!] <label>` - stop that workspace's server, or every
+--- - `:PlexProjectStop[!] <label>` - stop that workspace's server, or every
 ---   one of a project given by name, and leave the UI where it is. Refused
 ---   while a server has unsaved changes; `!` discards them.
---- - `:HueyProjectQuit` - stop this server and move to the next running one,
----   or quit when there is none. See |HueyProjects.quit()|.
---- - `:HueyProjectRemove[!] <project>` - drop a project from the list,
+--- - `:PlexProjectQuit` - stop this server and move to the next running one,
+---   or quit when there is none. See |PlexProjects.quit()|.
+--- - `:PlexProjectRemove[!] <project>` - drop a project from the list,
 ---   stopping its servers. Nothing on disk is touched. `!` discards unsaved
----   changes in them. See |HueyProjects.remove()|.
---- - `:HueyProjectAddWorkspace[!] <label>` - create a workspace (see
----   |HueyProjects.add_workspace()|). With `!`, move the UI to it.
---- - `:HueyProjectRemoveWorkspace[!] <label>` - stop a workspace's server,
+---   changes in them. See |PlexProjects.remove()|.
+--- - `:PlexProjectAddWorkspace[!] <label>` - create a workspace (see
+---   |PlexProjects.add_workspace()|). With `!`, move the UI to it.
+--- - `:PlexProjectRemoveWorkspace[!] <label>` - stop a workspace's server,
 ---   then forget it and delete its folder. `!` discards unsaved changes in
----   its server. See |HueyProjects.remove_workspace()|.
---- - `:HueyProjectVcs [label]` - show jjui (jj) or lazygit (git) in a
+---   its server. See |PlexProjects.remove_workspace()|.
+--- - `:PlexProjectVcs [label]` - show jjui (jj) or lazygit (git) in a
 ---   workspace, the current one by default, and move the UI there. See
----   |HueyProjects.open_vcs_ui()|.
+---   |PlexProjects.open_vcs_ui()|.
 ---
 --- The two workspace commands also take a bare workspace name, for one in the
---- current project: `:HueyProjectAddWorkspace login`.
+--- current project: `:PlexProjectAddWorkspace login`.
 ---
 --- # Mappings ~
 ---
 --- The module creates no mappings. Suggested ones: >lua
 ---
----   vim.keymap.set('n', '<Leader>pa', function() HueyProjects.pick_add() end, { desc = 'Add project' })
----   vim.keymap.set('n', '<Leader>fw', function() HueyProjects.pick() end, { desc = 'Workspaces' })
----   vim.keymap.set('n', '<Leader>wq', function() HueyProjects.quit() end, { desc = 'Quit workspace' })
----   vim.keymap.set('n', '<Leader>gv', '<Cmd>HueyProjectVcs<CR>', { desc = 'jjui / lazygit' })
+---   vim.keymap.set('n', '<Leader>pa', function() PlexProjects.pick_add() end, { desc = 'Add project' })
+---   vim.keymap.set('n', '<Leader>fw', function() PlexProjects.pick() end, { desc = 'Workspaces' })
+---   vim.keymap.set('n', '<Leader>wq', function() PlexProjects.quit() end, { desc = 'Quit workspace' })
+---   vim.keymap.set('n', '<Leader>gv', '<Cmd>PlexProjectVcs<CR>', { desc = 'jjui / lazygit' })
 --- <
 --- # Limitations ~
 ---
 --- - Not supported on Windows: servers listen on Unix sockets.
 --- - On macOS a socket path is capped at 104 bytes, so long project and
 ---   workspace names can fail to start a server.
----@tag HueyProjects
+---@tag PlexProjects
 
-local rpc = require('huey.internal.rpc')
-local servers = require('huey.internal.servers')
-local vcs = require('huey.internal.vcs')
+local rpc = require('plex.internal.rpc')
+local servers = require('plex.internal.servers')
+local vcs = require('plex.internal.vcs')
 
-local HueyProjects = {}
+local PlexProjects = {}
 local H = {}
 
 --- Module setup
 ---
----@param config table|nil Module config table. See |HueyProjects.config|.
+---@param config table|nil Module config table. See |PlexProjects.config|.
 ---
 ---@usage >lua
----   require('huey.projects').setup() -- use default config
+---   require('plex.projects').setup() -- use default config
 ---   -- OR
----   require('huey.projects').setup({}) -- replace {} with your config table
+---   require('plex.projects').setup({}) -- replace {} with your config table
 --- <
-HueyProjects.setup = function(config)
-  _G.HueyProjects = HueyProjects
-  HueyProjects.config = vim.tbl_extend('force', H.default_config, config or {})
+PlexProjects.setup = function(config)
+  _G.PlexProjects = PlexProjects
+  PlexProjects.config = vim.tbl_extend('force', H.default_config, config or {})
   H.store_cache = {}
   H.pool = nil
   H.servers().trusted()
@@ -140,7 +140,7 @@ end
 ---@text # Options ~
 ---
 --- `store` - JSON file holding a list of `{ "name": ..., "path": ... }`.
---- `:HueyProjectAdd` appends to it, and it can be edited by hand. Every
+--- `:PlexProjectAdd` appends to it, and it can be edited by hand. Every
 --- server re-reads it when it changes, so a project added in one shows up in
 --- all. Point it at a file in your dotfiles to keep the list with them.
 ---
@@ -155,8 +155,8 @@ end
 --- `workspace_dir` - new workspaces go in
 --- `<workspace_dir>/<project>/<workspace>`, outside the repo, so they never
 --- show up in its own file listings.
-HueyProjects.config = {
-  -- JSON list of projects that `:HueyProjectAdd` appends to
+PlexProjects.config = {
+  -- JSON list of projects that `:PlexProjectAdd` appends to
   --minidoc_replace_start store = <stdpath('data')>/projects.json,
   store = vim.fn.stdpath('data') .. '/projects.json',
   --minidoc_replace_end
@@ -183,7 +183,7 @@ HueyProjects.config = {
 
 --- Every project, in the order it was added.
 ---@return { name: string, path: string }[]
-HueyProjects.list = function()
+PlexProjects.list = function()
   return vim.tbl_map(
     function(p) return { name = p.name, path = p.path } end,
     H.load_store().list
@@ -196,12 +196,12 @@ end
 --- `workspace_dir`. Read from the filesystem rather than jj or git, so it is
 --- cheap enough for a statusline.
 ---@return { index: integer, name: string, path: string, workspace: string?, addr: string }?
----   `index` is its place in |HueyProjects.list()|. `workspace` is nil in a
+---   `index` is its place in |PlexProjects.list()|. `workspace` is nil in a
 ---   project whose folder is in no jj or git repo. `addr` is the address of
 ---   the workspace's server, its `default` one when `workspace` is nil, as
----   |HueyProjects.servers()| gives it: compare by it to tell whether a
+---   |PlexProjects.servers()| gives it: compare by it to tell whether a
 ---   workspace is this one.
-HueyProjects.current = function()
+PlexProjects.current = function()
   local index = H.load_store()
   local found, ws
   local self_name, self_ws = H.self_server()
@@ -209,7 +209,7 @@ HueyProjects.current = function()
     found, ws = index.by_name[self_name], self_ws
   else
     local cwd = vim.fn.resolve(vim.fn.getcwd())
-    local ws_root = vim.fn.resolve(HueyProjects.config.workspace_dir)
+    local ws_root = vim.fn.resolve(PlexProjects.config.workspace_dir)
     local parent = vim.fs.dirname(cwd)
     for _, p in ipairs(index.list) do
       if parent == ws_root .. '/' .. p.name then
@@ -237,7 +237,7 @@ end
 --- already in use gets the parent folder prefixed, e.g. 'work-api'.
 ---@param path string
 ---@return string? name of the new or existing project
-HueyProjects.add = function(path)
+PlexProjects.add = function(path)
   path = vim.fs.normalize(vim.fn.fnamemodify(path, ':p'))
   local real = vim.fn.resolve(path)
   for _, p in ipairs(H.load_store().list) do
@@ -253,7 +253,7 @@ HueyProjects.add = function(path)
   end
   local taken = ("name '%s' is taken: rename it in %s"):format(
     name,
-    HueyProjects.config.store
+    PlexProjects.config.store
   )
   if H.find(name) then return H.notify(taken, 'ERROR') end
 
@@ -277,9 +277,9 @@ end
 ---@param name string
 ---@param force boolean? discard unsaved changes in its servers
 ---@return boolean? true when removed
-HueyProjects.remove = function(name, force)
+PlexProjects.remove = function(name, force)
   if not H.find(name) then return H.no_project(name) end
-  local current = HueyProjects.current()
+  local current = PlexProjects.current()
   if current and current.name == name then
     return H.notify(
       ("can't remove %s: this nvim is in it. Connect to another project first"):format(
@@ -307,7 +307,7 @@ end
 ---@param name string
 ---@param ws string?
 ---@return string
-HueyProjects.label = function(name, ws)
+PlexProjects.label = function(name, ws)
   if not ws or ws == 'default' then return name end
   return name .. '/' .. ws
 end
@@ -319,7 +319,7 @@ end
 ---@param name string
 ---@param ws string?
 ---@return 'running'|'stopped'
-HueyProjects.status = function(name, ws)
+PlexProjects.status = function(name, ws)
   local up
   if ws then
     up = H.servers().probe(H.sock_for(name, ws))
@@ -330,16 +330,16 @@ HueyProjects.status = function(name, ws)
 end
 
 --- Every running server, in project order and then workspace order, with
---- its address and its |HueyProjects.label()|. |huey.agents| looks for agents
+--- its address and its |PlexProjects.label()|. |plex.agents| looks for agents
 --- in these.
 ---
 --- Each server is checked to answer. With `opts.probe = false` it is not:
 --- every socket in `server_dir` is listed, a stale one too, for a caller that
 --- is about to send each a request anyway, which fails just as fast for one
---- that is gone (|HueyAgents.list()| says which answered).
+--- that is gone (|PlexAgents.list()| says which answered).
 ---@param opts { probe: boolean? }?
 ---@return { project: string, workspace: string, addr: string, label: string }[]
-HueyProjects.servers = function(opts)
+PlexProjects.servers = function(opts)
   local probe = not (opts and opts.probe == false)
   local out = {}
   for _, p in ipairs(H.load_store().list) do
@@ -358,7 +358,7 @@ end
 ---@param name string
 ---@param ws string?
 ---@return string?
-HueyProjects.ensure = function(name, ws)
+PlexProjects.ensure = function(name, ws)
   ws = ws or 'default'
   local project = H.find(name)
   if not project then return H.no_project(name) end
@@ -381,8 +381,8 @@ end
 ---@param name string
 ---@param ws string?
 ---@param stop_current boolean? use `:connect!`, stopping the server left behind
-HueyProjects.connect = function(name, ws, stop_current)
-  local addr = HueyProjects.ensure(name, ws)
+PlexProjects.connect = function(name, ws, stop_current)
+  local addr = PlexProjects.ensure(name, ws)
   if addr then rpc.connect(addr, stop_current) end
 end
 
@@ -393,7 +393,7 @@ end
 ---@param ws string?
 ---@param force boolean? discard unsaved changes
 ---@return boolean? true when stopped
-HueyProjects.stop = function(name, ws, force)
+PlexProjects.stop = function(name, ws, force)
   local all = ws and { ws } or H.servers().running(name)
   local socks = vim.tbl_filter(
     H.servers().probe,
@@ -401,14 +401,14 @@ HueyProjects.stop = function(name, ws, force)
   )
   if #socks == 0 then
     return H.notify(
-      ('%s is not running'):format(HueyProjects.label(name, ws)),
+      ('%s is not running'):format(PlexProjects.label(name, ws)),
       'WARN'
     )
   end
   local stopped, why = H.servers().stop(socks, force)
   if not stopped then
     return H.notify(
-      ("can't stop %s: %s"):format(HueyProjects.label(name, ws), why),
+      ("can't stop %s: %s"):format(PlexProjects.label(name, ws), why),
       'ERROR'
     )
   end
@@ -416,12 +416,12 @@ HueyProjects.stop = function(name, ws, force)
 end
 
 --- Closes this server, moving the UI to the next running one (in
---- |HueyProjects.servers()| order, wrapping) when there is one: `:connect!`
+--- |PlexProjects.servers()| order, wrapping) when there is one: `:connect!`
 --- stops the server it leaves. With no other server running there is
 --- nowhere to go, so it just quits. An nvim that is no project server moves
 --- to the first.
-HueyProjects.quit = function()
-  local all = HueyProjects.servers()
+PlexProjects.quit = function()
+  local all = PlexProjects.servers()
   local self_name, self_ws = H.self_server()
   local here = 0
   for i, s in ipairs(all) do
@@ -432,14 +432,14 @@ HueyProjects.quit = function()
   local to = here < #all and here + 1 or 1
   local target = to ~= here and all[to]
   if not target then return vim.cmd('qa') end
-  HueyProjects.connect(target.project, target.workspace, true)
+  PlexProjects.connect(target.project, target.workspace, true)
 end
 
 --- Runs Lua chunk `code` in the server of workspace `ws` (default `default`)
 --- of project `name`, with `args` as `...`, and returns its result. Runs it in
 --- process when that server is this nvim. The result is nil when the server
 --- is not running, does not answer within 2 seconds, or the chunk errors. Does
---- not start the server: see |HueyProjects.ensure()|.
+--- not start the server: see |PlexProjects.ensure()|.
 ---
 --- With `on_done`, returns at once and passes the result to it later, on the
 --- main loop, so a hung server can't freeze the editor. Without, waits; the
@@ -452,9 +452,9 @@ end
 ---@param on_done fun(result: any)?
 ---@return any
 ---@usage >lua
----   local cwd = HueyProjects.run('nvim', 'feature', 'return vim.fn.getcwd()')
+---   local cwd = PlexProjects.run('nvim', 'feature', 'return vim.fn.getcwd()')
 --- <
-HueyProjects.run = function(name, ws, code, args, on_done)
+PlexProjects.run = function(name, ws, code, args, on_done)
   return H.servers().run(H.sock_for(name, ws), code, args, on_done)
 end
 
@@ -466,7 +466,7 @@ end
 --- as none. Read from the filesystem, so it runs no program.
 ---@param name string
 ---@return 'jj'|'git'|nil
-HueyProjects.vcs = function(name)
+PlexProjects.vcs = function(name)
   local project = H.find(name)
   if not project then return end
   return vcs.at(project.path)
@@ -475,18 +475,18 @@ end
 --- Workspaces of project `name`, the `default` one first: jj workspaces or
 --- git worktrees. Nil when the project is unknown or in no repo.
 ---
---- Each is a `huey.Workspace`: >
+--- Each is a `plex.Workspace`: >
 ---   {
 ---     project = 'nvim',        -- the project's name
 ---     name = 'feature',        -- `default` for the project's own folder
 ---     path = '/…/feature',     -- its folder; '' when jj names none
 ---     addr = '/…/feature.sock',-- its server's address, running or not
----     label = 'nvim/feature',  -- see |HueyProjects.label()|
+---     label = 'nvim/feature',  -- see |PlexProjects.label()|
 ---   }
 --- <
 ---@param name string
----@return huey.Workspace[]?
-HueyProjects.workspaces = function(name) return H.workspaces_of({ name })[name] end
+---@return plex.Workspace[]?
+PlexProjects.workspaces = function(name) return H.workspaces_of({ name })[name] end
 
 --- Creates workspace `ws` for project `name` at
 --- `<workspace_dir>/<name>/<ws>`. With jj, its working copy sits on the same
@@ -495,7 +495,7 @@ HueyProjects.workspaces = function(name) return H.workspaces_of({ name })[name] 
 ---@param name string
 ---@param ws string
 ---@return string? path of the new workspace
-HueyProjects.add_workspace = function(name, ws)
+PlexProjects.add_workspace = function(name, ws)
   local project = H.find(name)
   if not project then return H.no_project(name) end
   -- the name is also a folder name, so it can't nest or hide
@@ -507,7 +507,7 @@ HueyProjects.add_workspace = function(name, ws)
       'ERROR'
     )
   end
-  local kind = HueyProjects.vcs(name)
+  local kind = PlexProjects.vcs(name)
   if not kind then
     local fix = ('run `jj git init` or `git init` in %s'):format(
       vim.fn.fnamemodify(project.path, ':~')
@@ -520,7 +520,7 @@ HueyProjects.add_workspace = function(name, ws)
       'ERROR'
     )
   end
-  local path = vim.fs.joinpath(HueyProjects.config.workspace_dir, name, ws)
+  local path = vim.fs.joinpath(PlexProjects.config.workspace_dir, name, ws)
   vim.fn.mkdir(vim.fs.dirname(path), 'p')
   local ok, err = vcs[kind].add(project.path, ws, path)
   if not ok then return H.notify(err, 'ERROR') end
@@ -538,15 +538,15 @@ end
 ---@param ws string
 ---@param force boolean? discard unsaved changes in its server
 ---@return boolean? true when removed
-HueyProjects.remove_workspace = function(name, ws, force)
+PlexProjects.remove_workspace = function(name, ws, force)
   local refuse = function(why)
     H.notify(
-      ("can't remove %s: %s"):format(HueyProjects.label(name, ws), why),
+      ("can't remove %s: %s"):format(PlexProjects.label(name, ws), why),
       'ERROR'
     )
   end
   if ws == 'default' then return refuse('it is the project folder') end
-  local current = HueyProjects.current()
+  local current = PlexProjects.current()
   if current and current.name == name and current.workspace == ws then
     return refuse('this nvim is in it. Connect to another workspace first')
   end
@@ -559,7 +559,7 @@ HueyProjects.remove_workspace = function(name, ws, force)
   if exists and vim.startswith(real(H.find(name).path), real(found.path)) then
     return refuse('its folder holds the project')
   end
-  local kind = HueyProjects.vcs(name)
+  local kind = PlexProjects.vcs(name)
   if exists then
     local dirty, err = vcs[kind].dirty(found.path)
     if dirty == nil then return refuse(err) end
@@ -583,7 +583,7 @@ HueyProjects.remove_workspace = function(name, ws, force)
     and vim.fn.delete(found.path, 'rf') ~= 0
   then
     local msg = 'forgot %s but failed to delete %s: delete it by hand'
-    return H.notify(msg:format(HueyProjects.label(name, ws), found.path), 'ERROR')
+    return H.notify(msg:format(PlexProjects.label(name, ws), found.path), 'ERROR')
   end
   return true
 end
@@ -593,9 +593,9 @@ end
 --- starting one if there is none, then moves the UI there.
 ---@param name string
 ---@param ws string?
-HueyProjects.open_vcs_ui = function(name, ws)
+PlexProjects.open_vcs_ui = function(name, ws)
   ws = ws or 'default'
-  local kind = HueyProjects.vcs(name)
+  local kind = PlexProjects.vcs(name)
   if not kind then
     return H.notify(
       ('%s is not in a jj or git repo, so there is nothing for jjui or lazygit to show'):format(
@@ -608,28 +608,28 @@ HueyProjects.open_vcs_ui = function(name, ws)
   if vim.fn.executable(prog) == 0 then
     return H.notify(('`%s` is not installed'):format(prog), 'WARN')
   end
-  if not HueyProjects.ensure(name, ws) then return end
-  if not HueyProjects.run(name, ws, H.code_show_ui, { prog }) then
+  if not PlexProjects.ensure(name, ws) then return end
+  if not PlexProjects.run(name, ws, H.code_show_ui, { prog }) then
     return H.notify(
-      ('failed to open %s in %s'):format(prog, HueyProjects.label(name, ws)),
+      ('failed to open %s in %s'):format(prog, PlexProjects.label(name, ws)),
       'ERROR'
     )
   end
-  HueyProjects.connect(name, ws)
+  PlexProjects.connect(name, ws)
 end
 
 -- Pickers --------------------------------------------------------------------
 
 --- Picks a workspace of any project and moves the UI to it.
-HueyProjects.pick = function()
+PlexProjects.pick = function()
   local items = {}
   local all = H.all_workspaces()
-  for _, p in ipairs(HueyProjects.list()) do
+  for _, p in ipairs(PlexProjects.list()) do
     for _, w in ipairs(all[p.name] or { { name = 'default', path = p.path } }) do
-      local running = HueyProjects.status(p.name, w.name) == 'running'
+      local running = PlexProjects.status(p.name, w.name) == 'running'
       local text = ('%s  %-24s  %s'):format(
         running and '●' or '○',
-        HueyProjects.label(p.name, w.name),
+        PlexProjects.label(p.name, w.name),
         vim.fn.fnamemodify(w.path, ':~')
       )
       items[#items + 1] = { project = p.name, workspace = w.name, text = text }
@@ -637,7 +637,7 @@ HueyProjects.pick = function()
   end
   local choose = function(item)
     if item then
-      vim.schedule(function() HueyProjects.connect(item.project, item.workspace) end)
+      vim.schedule(function() PlexProjects.connect(item.project, item.workspace) end)
     end
   end
   if not H.has_pick() then return H.ui_select(items, 'Workspaces', choose) end
@@ -646,10 +646,10 @@ end
 
 --- Picks a folder under home and adds it as a project. Hidden folders,
 --- Library and anything gitignored are left out.
-HueyProjects.pick_add = function()
+PlexProjects.pick_add = function()
   local home = vim.uv.os_homedir()
   local choose = function(item)
-    if item then vim.schedule(function() HueyProjects.add(item.path) end) end
+    if item then vim.schedule(function() PlexProjects.add(item.path) end) end
   end
 
   if H.has_pick() then
@@ -664,7 +664,7 @@ HueyProjects.pick_add = function()
     local input =
       { prompt = 'Add project: ', completion = 'dir', default = home .. '/' }
     return vim.ui.input(input, function(dir)
-      if dir and dir ~= '' then HueyProjects.add(dir) end
+      if dir and dir ~= '' then PlexProjects.add(dir) end
     end)
   end
   vim.system(H.fd_cmd, { cwd = home, text = true }, function(out)
@@ -676,24 +676,24 @@ end
 --- Items for 'mini.starter', one per project in the `Projects` section,
 --- moving the UI to its `default` workspace.
 ---@return table[]
-HueyProjects.starter_items = function()
+PlexProjects.starter_items = function()
   return vim.tbl_map(function(p)
     return {
       name = p.name,
-      action = function() HueyProjects.connect(p.name) end,
+      action = function() PlexProjects.connect(p.name) end,
       section = 'Projects',
     }
-  end, HueyProjects.list())
+  end, PlexProjects.list())
 end
 
 -- Helper data ================================================================
 
-H.default_config = vim.deepcopy(HueyProjects.config)
+H.default_config = vim.deepcopy(PlexProjects.config)
 
 -- The store as last read, see `H.load_store()`
 H.store_cache = {}
 
--- Folders under home that could be projects, as |HueyProjects.pick_add()|
+-- Folders under home that could be projects, as |PlexProjects.pick_add()|
 -- lists them
 H.fd_cmd = {
   'fd',
@@ -742,9 +742,9 @@ H.create_commands = function()
     vim.api.nvim_create_user_command(name, rhs, opts)
   end
 
-  command('HueyProjectAdd', function(o)
-    if o.args == '' then return HueyProjects.pick_add() end
-    HueyProjects.add(o.args)
+  command('PlexProjectAdd', function(o)
+    if o.args == '' then return PlexProjects.pick_add() end
+    PlexProjects.add(o.args)
   end, {
     nargs = '?',
     complete = 'dir',
@@ -752,8 +752,8 @@ H.create_commands = function()
   })
 
   command(
-    'HueyProjectConnect',
-    function(o) HueyProjects.connect(H.parse_label(o.args)) end,
+    'PlexProjectConnect',
+    function(o) PlexProjects.connect(H.parse_label(o.args)) end,
     {
       nargs = 1,
       complete = H.complete_labels,
@@ -761,18 +761,18 @@ H.create_commands = function()
     }
   )
 
-  command('HueyProjectStop', function(o)
+  command('PlexProjectStop', function(o)
     -- a bare project name stops all of its servers
     local name, ws = H.parse_label(o.args)
-    HueyProjects.stop(name, o.args:find('/') and ws or nil, o.bang)
+    PlexProjects.stop(name, o.args:find('/') and ws or nil, o.bang)
   end, {
     nargs = 1,
     bang = true,
     complete = function()
-      local out = vim.tbl_map(function(p) return p.name end, HueyProjects.list())
-      for _, s in ipairs(HueyProjects.servers()) do
+      local out = vim.tbl_map(function(p) return p.name end, PlexProjects.list())
+      for _, s in ipairs(PlexProjects.servers()) do
         if s.workspace ~= 'default' then
-          out[#out + 1] = HueyProjects.label(s.project, s.workspace)
+          out[#out + 1] = PlexProjects.label(s.project, s.workspace)
         end
       end
       return out
@@ -780,43 +780,43 @@ H.create_commands = function()
     desc = "Stop a project's servers, or one workspace's; with ! discard unsaved changes",
   })
 
-  command('HueyProjectQuit', function() HueyProjects.quit() end, {
+  command('PlexProjectQuit', function() PlexProjects.quit() end, {
     desc = 'Stop this server, moving the UI to the next running one',
   })
 
-  command('HueyProjectRemove', function(o)
-    if HueyProjects.remove(o.args, o.bang) then
+  command('PlexProjectRemove', function(o)
+    if PlexProjects.remove(o.args, o.bang) then
       H.notify(("removed '%s'"):format(o.args))
     end
   end, {
     nargs = 1,
     bang = true,
     complete = function()
-      return vim.tbl_map(function(p) return p.name end, HueyProjects.list())
+      return vim.tbl_map(function(p) return p.name end, PlexProjects.list())
     end,
     desc = 'Drop a project from the list, stopping its servers; with ! discard unsaved changes',
   })
 
-  command('HueyProjectAddWorkspace', function(o)
+  command('PlexProjectAddWorkspace', function(o)
     local name, ws = H.parse_ws_arg(o.args)
     if not name then return end
-    if not HueyProjects.add_workspace(name, ws) then return end
-    if o.bang then return HueyProjects.connect(name, ws) end
-    H.notify(('created %s'):format(HueyProjects.label(name, ws)))
+    if not PlexProjects.add_workspace(name, ws) then return end
+    if o.bang then return PlexProjects.connect(name, ws) end
+    H.notify(('created %s'):format(PlexProjects.label(name, ws)))
   end, {
     nargs = 1,
     bang = true,
     complete = function()
-      return vim.tbl_map(function(p) return p.name .. '/' end, HueyProjects.list())
+      return vim.tbl_map(function(p) return p.name .. '/' end, PlexProjects.list())
     end,
     desc = 'Create a workspace; with ! move the UI to it',
   })
 
-  command('HueyProjectRemoveWorkspace', function(o)
+  command('PlexProjectRemoveWorkspace', function(o)
     local name, ws = H.parse_ws_arg(o.args)
     if not name then return end
-    if HueyProjects.remove_workspace(name, ws, o.bang) then
-      H.notify(('removed %s'):format(HueyProjects.label(name, ws)))
+    if PlexProjects.remove_workspace(name, ws, o.bang) then
+      H.notify(('removed %s'):format(PlexProjects.label(name, ws)))
     end
   end, {
     nargs = 1,
@@ -824,10 +824,10 @@ H.create_commands = function()
     complete = function()
       local out = {}
       local all = H.all_workspaces()
-      for _, p in ipairs(HueyProjects.list()) do
+      for _, p in ipairs(PlexProjects.list()) do
         for _, w in ipairs(all[p.name] or {}) do
           if w.name ~= 'default' then
-            out[#out + 1] = HueyProjects.label(p.name, w.name)
+            out[#out + 1] = PlexProjects.label(p.name, w.name)
           end
         end
       end
@@ -836,18 +836,18 @@ H.create_commands = function()
     desc = 'Delete a workspace, stopping its server; with ! discard unsaved changes',
   })
 
-  command('HueyProjectVcs', function(o)
+  command('PlexProjectVcs', function(o)
     local name, ws
     if o.args ~= '' then
       name, ws = H.parse_label(o.args)
     else
-      local current = HueyProjects.current()
+      local current = PlexProjects.current()
       if not current then
         return H.notify('this nvim is in no project: name a workspace', 'ERROR')
       end
       name, ws = current.name, current.workspace
     end
-    HueyProjects.open_vcs_ui(name, ws)
+    PlexProjects.open_vcs_ui(name, ws)
   end, {
     nargs = '?',
     complete = H.complete_labels,
@@ -857,8 +857,8 @@ end
 
 -- Projects -------------------------------------------------------------------
 -- The record of workspace `ws` (default `default`) of project `name`, see
--- |HueyProjects.workspaces()|
----@class huey.Workspace
+-- |PlexProjects.workspaces()|
+---@class plex.Workspace
 ---@field project string
 ---@field name string `default` for the project's own folder
 ---@field path string? its folder; nil when not known
@@ -871,7 +871,7 @@ H.workspace = function(name, ws, path)
     name = ws,
     path = path,
     addr = H.sock_for(name, ws),
-    label = HueyProjects.label(name, ws),
+    label = PlexProjects.label(name, ws),
   }
 end
 
@@ -880,7 +880,7 @@ H.find = function(name) return H.load_store().by_name[name] end
 
 H.no_project = function(name)
   H.notify(
-    ("no project named '%s'. Add it with :HueyProjectAdd"):format(name),
+    ("no project named '%s'. Add it with :PlexProjectAdd"):format(name),
     'ERROR'
   )
 end
@@ -889,12 +889,12 @@ end
 -- mtime and size): its projects in order, with their paths normalized, and by
 -- name. A project whose folder is already listed is left out quietly, one
 -- whose name is taken or with no name or path with a warning, once.
----@class huey.StoreIndex
+---@class plex.StoreIndex
 ---@field key string?
 ---@field list { index: integer, name: string, path: string, real: string }[]
 ---@field by_name table<string, { index: integer, name: string, path: string, real: string }>
 H.load_store = function()
-  local store = HueyProjects.config.store
+  local store = PlexProjects.config.store
   local stat = vim.uv.fs_stat(store)
   local key = stat
     and ('%d:%d:%d'):format(stat.mtime.sec, stat.mtime.nsec, stat.size)
@@ -936,7 +936,7 @@ end
 -- The store as it is on disk now: its decoded list, unchecked, or {} after a
 -- warning when it is not a JSON list
 H.read_store = function()
-  local store = HueyProjects.config.store
+  local store = PlexProjects.config.store
   if not vim.uv.fs_stat(store) then return {} end
   local ok, decoded =
     pcall(vim.json.decode, table.concat(vim.fn.readfile(store), '\n'))
@@ -958,7 +958,7 @@ end
 H.update_store = function(fn)
   local list = fn(H.read_store())
   if not list then return false end
-  local store = vim.fn.resolve(HueyProjects.config.store)
+  local store = vim.fn.resolve(PlexProjects.config.store)
   vim.fn.mkdir(vim.fs.dirname(store), 'p')
   local tmp = ('%s.%d.tmp'):format(store, vim.fn.getpid())
   local lines = vim.split(vim.json.encode(list, { indent = '  ' }), '\n')
@@ -983,7 +983,7 @@ end
 -- `<project>/<workspace>`, or a bare workspace name in the current project
 H.parse_ws_arg = function(arg)
   if arg:find('/') then return H.parse_label(arg) end
-  local current = HueyProjects.current()
+  local current = PlexProjects.current()
   if not current then
     return H.notify(
       ("this nvim is in no project: name the workspace '<project>/%s'"):format(arg),
@@ -997,9 +997,9 @@ end
 H.complete_labels = function()
   local out = {}
   local all = H.all_workspaces()
-  for _, p in ipairs(HueyProjects.list()) do
+  for _, p in ipairs(PlexProjects.list()) do
     for _, w in ipairs(all[p.name] or { { name = 'default' } }) do
-      out[#out + 1] = HueyProjects.label(p.name, w.name)
+      out[#out + 1] = PlexProjects.label(p.name, w.name)
     end
   end
   return out
@@ -1009,7 +1009,7 @@ end
 
 -- The pool of servers in `server_dir`, made again when it changes
 H.servers = function()
-  local dir = HueyProjects.config.server_dir
+  local dir = PlexProjects.config.server_dir
   if not H.pool or H.pool.dir ~= dir then H.pool = servers.new(dir, H.notify) end
   return H.pool
 end
@@ -1031,7 +1031,7 @@ end
 H.workspaces_of = function(names)
   local repos = {}
   for _, name in ipairs(names) do
-    local kind = HueyProjects.vcs(name)
+    local kind = PlexProjects.vcs(name)
     if kind then repos[name] = { kind = kind, root = H.find(name).path } end
   end
   local lists, errors = vcs.list(repos)
@@ -1049,14 +1049,14 @@ end
 
 -- Workspaces of every project, as `H.workspaces_of()` gives them
 H.all_workspaces = function()
-  local names = vim.tbl_map(function(p) return p.name end, HueyProjects.list())
+  local names = vim.tbl_map(function(p) return p.name end, PlexProjects.list())
   return H.workspaces_of(names)
 end
 
 -- Workspace `ws` of project `name`, or nil after saying it has none
 H.find_workspace = function(name, ws)
   local found = vim
-    .iter(HueyProjects.workspaces(name) or {})
+    .iter(PlexProjects.workspaces(name) or {})
     :find(function(w) return w.name == ws end)
   if not found then
     H.notify(("%s has no workspace '%s'"):format(name, ws), 'ERROR')
@@ -1097,6 +1097,6 @@ H.notify = function(msg, level)
 end
 
 --- @private exported for 'tests/test_projects.lua'
-HueyProjects.H = H
+PlexProjects.H = H
 
-return HueyProjects
+return PlexProjects

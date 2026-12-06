@@ -1,12 +1,12 @@
-# huey.agents
+# plex.agents
 
 ### Start, list and stop agents in this nvim or any workspace
 
-See more details in [Features](#features) and [Documentation](../doc/huey-agents.txt).
+See more details in [Features](#features) and [Documentation](../doc/plex-agents.txt).
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). See its
+⦿ This is a part of [plex](https://github.com/pfesenmeier/plex.nvim). See its
 page for installation, dependencies and common design principles.
 
 ---
@@ -20,20 +20,20 @@ page for installation, dependencies and common design principles.
 - Shows an agent's terminal and moves your UI to its server, or stops an
   agent by deleting its terminal.
 
-[huey.explorer](huey-explorer.md) is built on this.
+[plex.explorer](plex-explorer.md) is built on this.
 
 ## Servers
 
 Agents run in terminal buffers of nvim servers, addressed by the socket they
 listen at. Which servers it lists:
 
-- With [huey.projects](huey-projects.md) set up, every running workspace
+- With [plex.projects](plex-projects.md) set up, every running workspace
   server. Each agent's `server` then has its `project` and `workspace`.
 - Without, only this nvim.
 - Or any you give with the `servers` option:
 
 ```lua
-require('huey.agents').setup({
+require('plex.agents').setup({
   servers = function()
     return vim.tbl_map(function(addr) return { addr = addr } end,
       vim.fn.glob('/tmp/nvim-agents/*.sock', true, true))
@@ -49,16 +49,16 @@ the prompt to a command:
 
 ```lua
 -- Codex: the prompt is its last argument
-require('huey.agents').setup({ agent_cmd = { 'codex' } })
+require('plex.agents').setup({ agent_cmd = { 'codex' } })
 
 -- OpenCode: the prompt goes after a flag
-require('huey.agents').setup({
+require('plex.agents').setup({
   agent_cmd = function(prompt) return { 'opencode', '--prompt', prompt } end,
 })
 ```
 
 Every agent is listed, with its state when it reports one through the agent
-status protocol (OSC 7501, see [huey.term](huey-term.md#protocol)). The
+status protocol (OSC 7501, see [plex.term](plex-term.md#protocol)). The
 `title` it reports is what the explorer shows it working on.
 
 ## API
@@ -74,15 +74,15 @@ status protocol (OSC 7501, see [huey.term](huey-term.md#protocol)). The
 To start one in a workspace, starting its server if needed:
 
 ```lua
-HueyAgents.add(HueyProjects.ensure('app', 'login'), 'fix the login bug')
+PlexAgents.add(PlexProjects.ensure('app', 'login'), 'fix the login bug')
 ```
 
 ## Installation
 
-Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that.
+Part of [plex](https://github.com/pfesenmeier/plex.nvim); install that.
 
-Needs no other module. Set up [huey.projects](huey-projects.md) to find
-agents in every workspace, and [huey.term](huey-term.md) in your config for
+Needs no other module. Set up [plex.projects](plex-projects.md) to find
+agents in every workspace, and [plex.term](plex-term.md) in your config for
 agent states.
 
 ## Setup
@@ -90,7 +90,7 @@ agent states.
 It works without setup. To change the agent:
 
 ```lua
-require('huey.agents').setup({ agent_cmd = { 'codex' } })
+require('plex.agents').setup({ agent_cmd = { 'codex' } })
 ```
 
 It creates no commands and no mappings.
@@ -103,7 +103,7 @@ It creates no commands and no mappings.
   -- prompt to a command
   agent_cmd = { 'claude' },
   -- Function returning the servers to list agents in; nil for those of
-  -- huey.projects when it is set up, else this nvim
+  -- plex.projects when it is set up, else this nvim
   servers = nil,
 }
 ```

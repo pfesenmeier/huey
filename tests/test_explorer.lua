@@ -36,7 +36,7 @@ local setup = function(running, cwd, paths)
     [[
     local o
     o, _G.running = ...
-    local projects = require('huey.projects')
+    local projects = require('plex.projects')
     projects.setup(o)
     projects.status = function(name, ws)
       if _G.running[projects.label(name, ws)] then return 'running' end
@@ -75,7 +75,7 @@ local setup = function(running, cwd, paths)
       end
       return out
     end
-    require('huey.agents').list = function(on_done, servers)
+    require('plex.agents').list = function(on_done, servers)
       local answered = _G.answering(servers)
       if not on_done then return {}, answered end
       vim.schedule(function() on_done({}, answered) end)
@@ -84,7 +84,7 @@ local setup = function(running, cwd, paths)
     projects.connect = function(name, ws)
       table.insert(_G.connected, projects.label(name, ws))
     end
-    _G.explorer = require('huey.explorer')
+    _G.explorer = require('plex.explorer')
   ]],
     {
       {
@@ -362,7 +362,7 @@ T['projects']['= ignores a new line'] = function()
   eq(child.lua_get('#_G.prompts'), 0)
   eq(child.get_lines(), project_names)
   eq(child.lua_get('_G.notes'), {
-    'explorer: adding projects is not supported, use :HueyProjectAdd; ignored new',
+    'explorer: adding projects is not supported, use :PlexProjectAdd; ignored new',
   })
 end
 
@@ -591,7 +591,7 @@ T['workspaces']['h goes back to the projects'] = function()
   open_beta()
   press('h')
   eq(#child.api.nvim_list_wins(), 2)
-  eq(child.api.nvim_buf_get_name(0), 'huey://projects')
+  eq(child.api.nvim_buf_get_name(0), 'plex://projects')
   eq(cursor_line(), 2)
 end
 
@@ -607,7 +607,7 @@ T['agents'] = new_set()
 
 local columns
 
---- Like `setup_jj()`, with the functions of 'huey.agents' stubbed over
+--- Like `setup_jj()`, with the functions of 'plex.agents' stubbed over
 --- `_G.agents`, a list of agents per server label. `list` goes through
 --- the labels in sorted order. `add` appends one that shows its prompt
 --- and records `{ label, prompt }` in `_G.added`; `open` records
@@ -621,8 +621,8 @@ local setup_agents = function(agents, answer)
   child.o.columns = 400
   child.lua(
     [[
-    local projects = require('huey.projects')
-    local agents = require('huey.agents')
+    local projects = require('plex.projects')
+    local agents = require('plex.agents')
     _G.agents, _G.added, _G.opened, _G.removed = ..., {}, {}, {}
     local server = function(label)
       local name, ws = label:match('^([^/]+)/(.+)$')
@@ -701,7 +701,7 @@ T['agents']['l opens the agents of the workspace'] = function()
   setup_agents({ beta = { working, idle } })
   open_beta()
   press('l')
-  eq(child.api.nvim_buf_get_name(0), 'huey://agents/beta')
+  eq(child.api.nvim_buf_get_name(0), 'plex://agents/beta')
   eq(child.get_lines(), { 'Fixing the bug', 'review the diff' })
   eq(glyphs(), { '∿ ', '· ' })
   -- projects, workspaces, agents
@@ -894,7 +894,7 @@ T['agents']['opening the explorer again goes back to the projects'] = function()
   setup_agents({ beta = { working, idle } })
   open_beta_agents()
   open()
-  eq(child.api.nvim_buf_get_name(0), 'huey://projects')
+  eq(child.api.nvim_buf_get_name(0), 'plex://projects')
   local projects, workspaces = unpack(pane_configs())
   eq({ projects.hide, projects.col }, { false, 0 })
   eq({ workspaces.hide, workspaces.col }, { false, projects.width + 2 })
@@ -994,7 +994,7 @@ T['agents']['= starts an agent in a workspace that is not default'] = function()
   helpers.jj(repo, 'workspace', 'add', '--name', 'aaa', root .. '/aaa')
   open_beta()
   press('jl')
-  eq(child.api.nvim_buf_get_name(0), 'huey://agents/beta/aaa')
+  eq(child.api.nvim_buf_get_name(0), 'plex://agents/beta/aaa')
   press('ifix it<Esc>=')
   eq(child.lua_get('_G.added'), { { 'beta/aaa', 'fix it' } })
 end
@@ -1091,7 +1091,7 @@ T['agents']['l on an unsynced workspace does nothing'] = function()
   setup_agents()
   open_beta()
   press('ofeature<Esc>l')
-  eq(child.api.nvim_buf_get_name(0), 'huey://workspaces/beta')
+  eq(child.api.nvim_buf_get_name(0), 'plex://workspaces/beta')
   eq(#child.api.nvim_list_wins(), 3)
 end
 
@@ -1099,7 +1099,7 @@ T['agents']['h goes back to the workspaces'] = function()
   setup_agents({ beta = { working } })
   open_beta_agents()
   press('h')
-  eq(child.api.nvim_buf_get_name(0), 'huey://workspaces/beta')
+  eq(child.api.nvim_buf_get_name(0), 'plex://workspaces/beta')
   eq(#child.api.nvim_list_wins(), 3)
 end
 
@@ -1138,7 +1138,7 @@ T['tab']['in the projects pane lists the agents of every project'] = function()
   open()
   local left = child.api.nvim_win_get_config(0)
   press('<Tab>')
-  eq(child.api.nvim_buf_get_name(0), 'huey://agents/*')
+  eq(child.api.nvim_buf_get_name(0), 'plex://agents/*')
   eq(child.get_lines(), { 'in alpha', 'Fixing the bug', 'needs input' })
   eq(glyphs(), { '∿ ', '∿ ', '⏸ ' })
   eq(child.api.nvim_win_get_config(0).col, left.col)
@@ -1181,7 +1181,7 @@ T['tab']['in the workspace pane lists the agents of the project'] = function()
   })
   open_beta()
   press('<Tab>')
-  eq(child.api.nvim_buf_get_name(0), 'huey://agents/beta/*')
+  eq(child.api.nvim_buf_get_name(0), 'plex://agents/beta/*')
   eq(child.get_lines(), { 'Fixing the bug', 'needs input' })
   -- projects, workspaces (hidden), agents
   eq(#child.api.nvim_list_wins(), 4)
@@ -1221,7 +1221,7 @@ T['tab']['in the agent pane of one workspace does nothing'] = function()
   local win = child.api.nvim_get_current_win()
   press('<Tab>')
   eq(child.api.nvim_get_current_win(), win)
-  eq(child.api.nvim_buf_get_name(0), 'huey://agents/beta')
+  eq(child.api.nvim_buf_get_name(0), 'plex://agents/beta')
   eq(#child.api.nvim_list_wins(), 4)
 end
 
@@ -1271,7 +1271,7 @@ T['tab']['h goes back to the pane it opened from'] = function()
   setup_agents({ beta = { working } })
   open_beta()
   press('<Tab>h')
-  eq(child.api.nvim_buf_get_name(0), 'huey://workspaces/beta')
+  eq(child.api.nvim_buf_get_name(0), 'plex://workspaces/beta')
   eq(child.api.nvim_win_get_config(0).hide, false)
   eq(#child.api.nvim_list_wins(), 3)
 end
@@ -1282,18 +1282,18 @@ T['open_agents()']['opens the agents of every project inside one'] = function()
   local _, repo = setup_agents({ alpha = { elsewhere }, beta = { working } })
   child.fn.chdir(repo)
   child.lua('_G.explorer.open_agents()')
-  eq(child.api.nvim_buf_get_name(0), 'huey://agents/*')
+  eq(child.api.nvim_buf_get_name(0), 'plex://agents/*')
   eq(child.get_lines(), { 'in alpha', 'Fixing the bug' })
   -- projects (hidden), agents
   eq(#child.api.nvim_list_wins(), 3)
   press('h')
-  eq(child.api.nvim_buf_get_name(0), 'huey://projects')
+  eq(child.api.nvim_buf_get_name(0), 'plex://projects')
 end
 
 T['open_agents()']['opens the agents of every project outside one'] = function()
   setup_agents({ alpha = { elsewhere }, beta = { working } })
   child.lua('_G.explorer.open_agents()')
-  eq(child.api.nvim_buf_get_name(0), 'huey://agents/*')
+  eq(child.api.nvim_buf_get_name(0), 'plex://agents/*')
   eq(child.get_lines(), { 'in alpha', 'Fixing the bug' })
   -- projects (hidden), agents
   eq(#child.api.nvim_list_wins(), 3)
@@ -1303,7 +1303,7 @@ T['open_agents()']['reopens an open explorer'] = function()
   setup_agents({ beta = { working } })
   open_beta()
   child.lua('_G.explorer.open_agents()')
-  eq(child.api.nvim_buf_get_name(0), 'huey://agents/*')
+  eq(child.api.nvim_buf_get_name(0), 'plex://agents/*')
   eq(#child.api.nvim_list_wins(), 3)
 end
 
@@ -1322,11 +1322,11 @@ T['open_workspaces()']['opens on the current workspace'] = function()
   )
   child.fn.chdir(root .. '/workspaces/beta/aaa')
   child.lua('_G.explorer.open_workspaces()')
-  eq(child.api.nvim_buf_get_name(0), 'huey://workspaces/beta')
+  eq(child.api.nvim_buf_get_name(0), 'plex://workspaces/beta')
   eq(child.get_lines(), { 'default', 'aaa' })
   eq(child.api.nvim_win_get_cursor(0), { 2, 0 })
   press('h')
-  eq(child.api.nvim_buf_get_name(0), 'huey://projects')
+  eq(child.api.nvim_buf_get_name(0), 'plex://projects')
 end
 
 T['open_workspaces()']['does nothing outside a project'] = function()
@@ -1334,7 +1334,7 @@ T['open_workspaces()']['does nothing outside a project'] = function()
   child.lua('_G.explorer.open_workspaces()')
   eq(#child.api.nvim_list_wins(), 1)
   eq(child.lua_get('_G.notes'), {
-    'explorer: not in a project: start nvim in a project folder, or add this one with :HueyProjectAdd',
+    'explorer: not in a project: start nvim in a project folder, or add this one with :PlexProjectAdd',
   })
 end
 
@@ -1343,7 +1343,7 @@ T['open_workspaces()']['reopens an open explorer'] = function()
   child.fn.chdir(repo)
   open()
   child.lua('_G.explorer.open_workspaces()')
-  eq(child.api.nvim_buf_get_name(0), 'huey://workspaces/beta')
+  eq(child.api.nvim_buf_get_name(0), 'plex://workspaces/beta')
   eq(child.api.nvim_win_get_cursor(0), { 1, 0 })
   -- projects, workspaces
   eq(#child.api.nvim_list_wins(), 3)
@@ -1390,7 +1390,7 @@ end
 
 -- The read is async: let its answer arrive
 local refresh = function()
-  child.lua('require("huey.internal.census").poll()')
+  child.lua('require("plex.internal.census").poll()')
   child.poke_eventloop()
 end
 
@@ -1520,7 +1520,7 @@ T['status']['refreshing never waits on the servers, nor stacks up reads'] = func
   child.lua([[
     _G.reads = 0
     -- a server that never answers
-    require('huey.agents').list = function(on_done)
+    require('plex.agents').list = function(on_done)
       assert(on_done, 'refresh waited on the servers')
       _G.reads = _G.reads + 1
     end
@@ -1533,7 +1533,7 @@ end
 T['status']['looks in the servers of projects, whatever agents says'] = function()
   setup_agents({ beta = { working } })
   child.lua([[
-    local projects, agents = require('huey.projects'), require('huey.agents')
+    local projects, agents = require('plex.projects'), require('plex.agents')
     projects.servers = function()
       return { { project = 'beta', workspace = 'default', addr = 'sock:beta', label = 'beta' } }
     end
@@ -1547,7 +1547,7 @@ T['status']['looks in the servers of projects, whatever agents says'] = function
   ]])
   open()
   refresh()
-  child.lua('require("huey.explorer").statusline()')
+  child.lua('require("plex.explorer").statusline()')
   child.poke_eventloop()
   local looked = child.lua_get('_G.looked')
   eq(#looked >= 3, true)
@@ -1668,7 +1668,7 @@ T['workspace with agent']['the new agents count on the workspace line'] = functi
   eq(
     vim.tbl_contains(
       tally,
-      '  ' .. child.lua_get([[require('huey.internal.status').icon('idle')]]) .. '1'
+      '  ' .. child.lua_get([[require('plex.internal.status').icon('idle')]]) .. '1'
     ),
     true
   )
@@ -1698,7 +1698,7 @@ end
 T['edits across panes']['= in the project pane applies the edits of every workspace pane'] = function()
   local paths = setup_two()
   delete_in_both()
-  eq(child.api.nvim_buf_get_name(0), 'huey://projects')
+  eq(child.api.nvim_buf_get_name(0), 'plex://projects')
   press('=')
   eq(jj_workspaces(paths.alpha), { 'default' })
   eq(jj_workspaces(paths.beta), { 'default' })
@@ -1762,7 +1762,7 @@ T['edits across panes']['= in the workspace pane stops an agent deleted in its p
   setup_agents({ beta = { working, idle } })
   open_beta_agents()
   press('ddh')
-  eq(child.api.nvim_buf_get_name(0), 'huey://workspaces/beta')
+  eq(child.api.nvim_buf_get_name(0), 'plex://workspaces/beta')
   press('=')
   eq(child.lua_get('_G.removed'), { { 'beta', 7 } })
   eq(
@@ -1790,7 +1790,7 @@ T['statusline()']['shares the reads of the open explorer'] = function()
   open()
   child.lua('_G.agents = { alpha = { ... } }', { working, idle })
   -- the explorer reads for what you just did; the statusline sees it
-  child.lua('require("huey.internal.census").read()')
+  child.lua('require("plex.internal.census").read()')
   eq(child.lua_get('_G.explorer.statusline()'), '󰚩 2')
 end
 

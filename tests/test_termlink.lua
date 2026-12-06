@@ -7,7 +7,7 @@ local new_set = MiniTest.new_set
 
 -- Sequence parsing and URI decoding touch no editor state, so they run here
 -- rather than paying for a child restart per case.
-local M = require('huey.termlink')
+local M = require('plex.termlink')
 local H = M.H
 
 local temp_roots = {}
@@ -35,7 +35,7 @@ local osc8_cases = {
   { 'open with params',       '\27]8;id=1;file:///a',  'id=1',   'file:///a' },
   { 'close',                  '\27]8;;',               '',       '' },
   { 'uri containing a semicolon', '\27]8;;file:///a;b', '',      'file:///a;b' },
-  -- Must not swallow the sequences 'huey/term.lua' handles.
+  -- Must not swallow the sequences 'plex/term.lua' handles.
   { 'osc 7 dir change',       '\27]7;file://host/tmp', nil,      nil },
   { 'osc 7501 status',        '\27]7501;state=idle',   nil,      nil },
   { 'not a sequence',         'plain text',            nil,      nil },
@@ -260,7 +260,7 @@ local start_term = function(cmd)
   child.lua(
     [[
     -- `plugin/` is not on the child's 'runtimepath', so require the module.
-    _G.tl = require('huey.termlink')
+    _G.tl = require('plex.termlink')
     _G.tl.setup({ notify = false })
     vim.fn.jobstart({ 'sh', '-c', ... }, { term = true })
     _G.term_buf = vim.api.nvim_get_current_buf()
@@ -595,7 +595,7 @@ T['terminal']['never anchors a link to unrelated text while scrolling'] = functi
   -- Every surviving mark must sit exactly on its own link text.
   local bad = child.lua_get([[(function()
     local out = {}
-    for _, l in ipairs(require('huey.termlink').get_links(_G.term_buf)) do
+    for _, l in ipairs(require('plex.termlink').get_links(_G.term_buf)) do
       local txt = table.concat(vim.api.nvim_buf_get_text(_G.term_buf, l.row, l.col, l.end_row, l.end_col, {}), '')
       if txt ~= 'moving.lua' then table.insert(out, string.format('r%d c%d..%d %q', l.row, l.col, l.end_col, txt)) end
     end
@@ -644,7 +644,7 @@ end
 
 T['terminal']['maps nothing for an empty key'] = function()
   child.lua([[
-    require('huey.termlink').setup({ cursor_key = '' })
+    require('plex.termlink').setup({ cursor_key = '' })
     vim.fn.jobstart({ 'sleep', '5' }, { term = true })
   ]])
 

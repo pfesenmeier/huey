@@ -1,4 +1,4 @@
--- The nvim servers of 'huey.projects': one headless nvim per workspace,
+-- The nvim servers of 'plex.projects': one headless nvim per workspace,
 -- listening at `<dir>/<project>/<workspace>.sock`. Starts, finds, asks and
 -- stops them. Knows sockets, not projects. Internal: no setup, no global, no
 -- docs of its own.
@@ -8,7 +8,7 @@
 -- user's alone (see `pool.trusted()`), so no caller can forget to; and
 -- `pool.stop()` refuses to discard unsaved changes unless forced, so no caller
 -- can forget that either.
-local rpc = require('huey.internal.rpc')
+local rpc = require('plex.internal.rpc')
 
 local Servers = {}
 local H = {}
@@ -18,9 +18,9 @@ local H = {}
 --- not used (once per reason), and why a server did not start.
 ---@param dir string
 ---@param notify fun(msg: string, level: string?)
----@return huey.ServerPool
+---@return plex.ServerPool
 Servers.new = function(dir, notify)
-  ---@class huey.ServerPool
+  ---@class plex.ServerPool
   local pool = { dir = dir }
   local warned = {}
 

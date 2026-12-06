@@ -1,4 +1,4 @@
--- jj and git, as 'huey.projects' uses them for workspaces: detecting a repo,
+-- jj and git, as 'plex.projects' uses them for workspaces: detecting a repo,
 -- and listing, adding and removing its workspaces (jj workspaces or git
 -- worktrees). Knows folders, not projects. Internal: no setup, no global, no
 -- docs of its own.
@@ -57,7 +57,7 @@ end
 
 -- A workspace's name is its jj workspace name.
 Vcs.jj = {
-  -- Terminal UI that `J` and `:HueyProjectVcs` show
+  -- Terminal UI that `J` and `:PlexProjectVcs` show
   ui = 'jjui',
 
   -- --ignore-working-copy: listing should not snapshot the working copy.

@@ -1,5 +1,5 @@
-                                                                      *HueyTerm*
-*huey.term* Agent status in terminal buffers
+                                                                      *PlexTerm*
+*plex.term* Agent status in terminal buffers
 
 MIT License Copyright (c) 2026 Paul Fesenmeier
 
@@ -9,9 +9,9 @@ Features:
 
 - Reads agent status from OSC 7501 escape sequences in terminal buffers,
   and answers the probe programs send before they report. See
-  |HueyTerm-protocol|.
+  |PlexTerm-protocol|.
 
-- An icon per terminal for the tabline (|HueyTerm.get_icon()|): `∿`
+- An icon per terminal for the tabline (|PlexTerm.get_icon()|): `∿`
   working (a moon `○◔◑◕` with progress), `⏸` blocked, `●` done, `⊘` error,
   `·` idle.
 
@@ -21,37 +21,37 @@ Features:
 - Tells your terminal emulator the most urgent status of all terminals, as
   OSC 7501 of its own, so its tab can show it. That is the terminals of the
   nvim your UI is attached to: after |:connect| to another, the tab shows
-  that one's. The agents of every nvim are in |huey.explorer|.
+  that one's. The agents of every nvim are in |plex.explorer|.
 
-- Fires `User HueyTermStatus` with `{ buf, status }` on every change, and
+- Fires `User PlexTermStatus` with `{ buf, status }` on every change, and
   lets a task runner that owns a terminal report for it
-  (|HueyTerm.report_buf()|).
+  (|PlexTerm.report_buf()|).
 
 # Dependencies ~
 
-Needs no other huey module and no other plugin. Not supported on Windows:
+Needs no other plex module and no other plugin. Not supported on Windows:
 ConPTY, which nvim's terminal runs on there, drops OSC 7501 both ways.
 
 # Setup ~
 
-This module needs a setup with `require('huey.term').setup()`. It creates
-the global Lua table `HueyTerm`, which you can use for scripting or
-manually (with `:lua HueyTerm.*`). It has no config.
+This module needs a setup with `require('plex.term').setup()`. It creates
+the global Lua table `PlexTerm`, which you can use for scripting or
+manually (with `:lua PlexTerm.*`). It has no config.
 
 Show the icons in 'mini.tabline': >lua
 
   require('mini.tabline').setup({
     format = function(buf_id, label)
-      local icon = HueyTerm.get_icon(buf_id)
+      local icon = PlexTerm.get_icon(buf_id)
       return MiniTabline.default_format(buf_id, label) .. (icon and icon .. ' ' or '')
     end,
   })
 <
-Set it up in every project server too, so |huey.projects| and
-|huey.explorer| can show agent states.
+Set it up in every project server too, so |plex.projects| and
+|plex.explorer| can show agent states.
 
 ------------------------------------------------------------------------------
-                                                             *HueyTerm-protocol*
+                                                             *PlexTerm-protocol*
 # Protocol ~
 
 A program reports its status with >
@@ -70,18 +70,18 @@ Keys:
 A program sends `ESC ] 7501 ; ?` first and only reports if the terminal
 answers, so every terminal buffer answers it. Claude Code is one such
 program. Nothing here is specific to it: any agent that speaks this
-protocol gets the same icons, notifications and listing in |huey.projects|
-and |huey.explorer|. An agent that does not can be wrapped by a program
-that reports for it, or report through |HueyTerm.report_buf()|.
+protocol gets the same icons, notifications and listing in |plex.projects|
+and |plex.explorer|. An agent that does not can be wrapped by a program
+that reports for it, or report through |PlexTerm.report_buf()|.
 
 When a terminal's process exits, a `working`, `blocked` or `idle` status
 goes, since nothing can be working any more; `done` and `error` stay until
 the buffer is wiped. A running terminal that has reported before stays an
-agent (|HueyTerm.is_agent()|) after it sends `state=clear`.
+agent (|PlexTerm.is_agent()|) after it sends `state=clear`.
 
 ------------------------------------------------------------------------------
 Class ~
-{huey.Status}
+{plex.Status}
 Fields ~
 {state} `(string)`
 {kind} `(optional)` `(string)`
@@ -93,33 +93,33 @@ Fields ~
 {changed} `(integer)` epoch seconds the state last changed
 
 ------------------------------------------------------------------------------
-                                                           *HueyTerm.get_icon()*
-                           `HueyTerm.get_icon`({buf})
+                                                           *PlexTerm.get_icon()*
+                           `PlexTerm.get_icon`({buf})
 Parameters ~
 {buf} `(integer)`
 Return ~
 `(string|nil)`
 
 ------------------------------------------------------------------------------
-                                                         *HueyTerm.get_status()*
-                          `HueyTerm.get_status`({buf})
+                                                         *PlexTerm.get_status()*
+                          `PlexTerm.get_status`({buf})
 The full status of a terminal buffer, or nil when it has none. A copy:
 changing it changes nothing here.
 Parameters ~
 {buf} `(integer)`
 Return ~
-`(huey.Status)` `(optional)`
+`(plex.Status)` `(optional)`
 
 ------------------------------------------------------------------------------
-                                                           *HueyTerm.statuses()*
-                             `HueyTerm.statuses`()
-Every terminal buffer with a status. A copy, as |HueyTerm.get_status()|.
+                                                           *PlexTerm.statuses()*
+                             `PlexTerm.statuses`()
+Every terminal buffer with a status. A copy, as |PlexTerm.get_status()|.
 Return ~
-`(table<integer, huey.Status>)`
+`(table<integer, plex.Status>)`
 
 ------------------------------------------------------------------------------
-                                                           *HueyTerm.is_agent()*
-                           `HueyTerm.is_agent`({buf})
+                                                           *PlexTerm.is_agent()*
+                           `PlexTerm.is_agent`({buf})
 True for a running terminal that has reported a status, even when it has no
 status right now (e.g. one that sent state=clear).
 Parameters ~
@@ -128,8 +128,8 @@ Return ~
 `(boolean)`
 
 ------------------------------------------------------------------------------
-                                                         *HueyTerm.report_buf()*
-                     `HueyTerm.report_buf`({buf}, {record})
+                                                         *PlexTerm.report_buf()*
+                     `PlexTerm.report_buf`({buf}, {record})
 Takes a status for terminal `buf` directly, from a caller that owns it,
 e.g. a task runner reporting its result after its job has exited. A
 terminal that sends OSC 7501 itself wins.
@@ -140,24 +140,24 @@ Return ~
 `(boolean)` applied
 
 ------------------------------------------------------------------------------
-                                                    *HueyTerm.get_editor_icon()*
-                          `HueyTerm.get_editor_icon`()
+                                                    *PlexTerm.get_editor_icon()*
+                          `PlexTerm.get_editor_icon`()
 The most urgent status across all terminals. A copy, as
-|HueyTerm.get_status()|.
+|PlexTerm.get_status()|.
 Return ~
-`(huey.Status|nil)`
+`(plex.Status|nil)`
 
 ------------------------------------------------------------------------------
-                                                              *HueyTerm.setup()*
-                               `HueyTerm.setup`()
+                                                              *PlexTerm.setup()*
+                               `PlexTerm.setup`()
 Module setup
 
-Creates the global table `HueyTerm` and the autocommands that read
+Creates the global table `PlexTerm` and the autocommands that read
 statuses. Takes no config.
 
 Usage ~
 >lua
-  require('huey.term').setup()
+  require('plex.term').setup()
 <
 
  vim:tw=78:ts=8:noet:ft=help:norl:

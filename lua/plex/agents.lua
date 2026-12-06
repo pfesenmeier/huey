@@ -1,4 +1,4 @@
---- *huey.agents* Start, list and stop agents in any nvim server
+--- *plex.agents* Start, list and stop agents in any nvim server
 ---
 --- MIT License Copyright (c) 2026 Paul Fesenmeier
 ---
@@ -11,22 +11,22 @@
 ---   `agent_cmd` runs.
 ---
 --- - Lists the agents in every server it knows of, with the state each
----   reports through OSC 7501 (see |HueyTerm-protocol|). Every server is asked
+---   reports through OSC 7501 (see |PlexTerm-protocol|). Every server is asked
 ---   at once, and, for polling, without blocking.
 ---
 --- - Shows an agent's terminal and moves the UI to its server. Stops an agent
 ---   by deleting its terminal.
 ---
---- |huey.explorer| is built on this.
+--- |plex.explorer| is built on this.
 ---
 --- # Concepts ~
 ---
 --- - Server: an nvim listening at an address (see |--listen|), given as a
----   table `{ addr = ..., label = ... }`. `servers` of |HueyAgents.config|
----   says which ones to look in: those of |huey.projects| when it is set up,
+---   table `{ addr = ..., label = ... }`. `servers` of |PlexAgents.config|
+---   says which ones to look in: those of |plex.projects| when it is set up,
 ---   else this nvim alone.
 --- - Agent: a terminal buffer in a server that reports a status through
----   |huey.term|, or reported one before, or that |HueyAgents.add()| started
+---   |plex.term|, or reported one before, or that |PlexAgents.add()| started
 ---   and is still running. Runs of the nvim-run skill report a status too, but
 ---   are no agents.
 --- - One kind of agent at a time: every agent is started with `agent_cmd`. Any
@@ -35,46 +35,46 @@
 --- # Dependencies ~
 ---
 --- None. It uses, when they are set up:
---- - |huey.projects|, for a server per workspace: its running servers are the
+--- - |plex.projects|, for a server per workspace: its running servers are the
 ---   ones listed. Starting a workspace's server is up to it, see
----   |HueyProjects.ensure()|.
---- - |huey.term| in each server, for agent states. Without it only the agents
----   |HueyAgents.add()| started are listed, with no state.
+---   |PlexProjects.ensure()|.
+--- - |plex.term| in each server, for agent states. Without it only the agents
+---   |PlexAgents.add()| started are listed, with no state.
 ---
 --- # Setup ~
 ---
 --- This module works without setup, with the default `config`. Call
---- `require('huey.agents').setup({})` (replace `{}` with your `config` table)
---- to change it. Setup also creates the global Lua table `HueyAgents`, for
---- use with `:lua HueyAgents.*`.
+--- `require('plex.agents').setup({})` (replace `{}` with your `config` table)
+--- to change it. Setup also creates the global Lua table `PlexAgents`, for
+--- use with `:lua PlexAgents.*`.
 ---
---- See |HueyAgents.config| for `config` structure and default values.
+--- See |PlexAgents.config| for `config` structure and default values.
 ---
 --- It creates no commands and no mappings.
 ---
 --- # Limitations ~
 ---
 --- - Not supported on Windows, where agent statuses can't reach nvim.
----@tag HueyAgents
+---@tag PlexAgents
 
-local rpc = require('huey.internal.rpc')
-local Status = require('huey.internal.status')
+local rpc = require('plex.internal.rpc')
+local Status = require('plex.internal.status')
 
-local HueyAgents = {}
+local PlexAgents = {}
 local H = {}
 
 --- Module setup
 ---
----@param config table|nil Module config table. See |HueyAgents.config|.
+---@param config table|nil Module config table. See |PlexAgents.config|.
 ---
 ---@usage >lua
----   require('huey.agents').setup() -- use default config
+---   require('plex.agents').setup() -- use default config
 ---   -- OR
----   require('huey.agents').setup({}) -- replace {} with your config table
+---   require('plex.agents').setup({}) -- replace {} with your config table
 --- <
-HueyAgents.setup = function(config)
-  _G.HueyAgents = HueyAgents
-  HueyAgents.config = vim.tbl_extend('force', H.default_config, config or {})
+PlexAgents.setup = function(config)
+  _G.PlexAgents = PlexAgents
+  PlexAgents.config = vim.tbl_extend('force', H.default_config, config or {})
 end
 
 --- Module config
@@ -83,64 +83,64 @@ end
 ---@eval return MiniDoc.afterlines_to_code(MiniDoc.current.eval_section)
 ---@text # Options ~
 ---
---- `agent_cmd` - the agent |HueyAgents.add()| starts in a new terminal. A
+--- `agent_cmd` - the agent |PlexAgents.add()| starts in a new terminal. A
 --- command list, to which the prompt is appended as the last argument, or a
 --- function that takes the prompt and returns the command list, for an agent
 --- that takes it after a flag. Examples: >lua
 ---   -- Codex: the prompt is its last argument
----   require('huey.agents').setup({ agent_cmd = { 'codex' } })
+---   require('plex.agents').setup({ agent_cmd = { 'codex' } })
 ---
 ---   -- OpenCode: the prompt goes after a flag
----   require('huey.agents').setup({
+---   require('plex.agents').setup({
 ---     agent_cmd = function(prompt) return { 'opencode', '--prompt', prompt } end,
 ---   })
 --- <
 --- It is read in the nvim that starts the agent, so the UI's config is the one
 --- that counts.
 ---
---- `servers` - the servers |HueyAgents.list()| looks in: a function that
+--- `servers` - the servers |PlexAgents.list()| looks in: a function that
 --- returns a list of `{ addr = string, label = string? }`. Any other fields
 --- stay on the table, which each agent carries as its `server`. Nil, the
---- default, means |HueyProjects.servers()| when |huey.projects| is set up,
+--- default, means |PlexProjects.servers()| when |plex.projects| is set up,
 --- else only this nvim, labelled with its working directory. Example, every
 --- nvim listening in one folder: >lua
----   require('huey.agents').setup({
+---   require('plex.agents').setup({
 ---     servers = function()
 ---       return vim.tbl_map(function(addr) return { addr = addr } end,
 ---         vim.fn.glob('/tmp/nvim-agents/*.sock', true, true))
 ---     end,
 ---   })
 --- <
-HueyAgents.config = {
+PlexAgents.config = {
   -- The agent: a command the prompt is appended to, or a function from the
   -- prompt to a command
   agent_cmd = { 'claude' },
   -- Function returning the servers to list agents in; nil for those of
-  -- huey.projects when it is set up, else this nvim
+  -- plex.projects when it is set up, else this nvim
   servers = nil,
 }
 --minidoc_afterlines_end
 
----@class huey.Server
+---@class plex.Server
 ---@field addr string address it listens at
 ---@field label string? how it is named in lists and messages
 
----@class huey.Agent
----@field server huey.Server the server its terminal is in, as `servers` gave it
+---@class plex.Agent
+---@field server plex.Server the server its terminal is in, as `servers` gave it
 ---@field bufnr integer terminal buffer in that server
 ---@field icon string its state's icon, `·` when it has none
 ---@field text string what it says it is working on, else its prompt
----@field prompt string? what |HueyAgents.add()| started it with
----@field status huey.Status? what it last reported through |huey.term|; nil
----   before its first status or once it clears it. See |HueyTerm.get_status()|.
+---@field prompt string? what |PlexAgents.add()| started it with
+---@field status plex.Status? what it last reported through |plex.term|; nil
+---   before its first status or once it clears it. See |PlexTerm.get_status()|.
 
 --- The servers agents are looked for in: see `servers` of
---- |HueyAgents.config|.
----@return huey.Server[]
-HueyAgents.servers = function()
-  local spec = HueyAgents.config.servers
+--- |PlexAgents.config|.
+---@return plex.Server[]
+PlexAgents.servers = function()
+  local spec = PlexAgents.config.servers
   if spec then return spec() end
-  local projects = rawget(_G, 'HueyProjects')
+  local projects = rawget(_G, 'PlexProjects')
   if projects then return projects.servers() end
   return {
     { addr = vim.v.servername, label = vim.fn.fnamemodify(vim.fn.getcwd(), ':~') },
@@ -148,7 +148,7 @@ HueyAgents.servers = function()
 end
 
 --- Agents in every server of `servers`, in that order: by default those of
---- |HueyAgents.servers()|. Every server is asked at once, and one that does
+--- |PlexAgents.servers()|. Every server is asked at once, and one that does
 --- not answer within 2 seconds is left out.
 ---
 --- With `on_done`, returns at once and passes the agents to it later, for
@@ -156,12 +156,12 @@ end
 ---
 --- Also gives the addresses of the servers that answered, as a set: one that
 --- did not is not running, or hung.
----@param on_done fun(agents: huey.Agent[], answered: table<string, true>)?
----@param servers huey.Server[]? where to look, instead of |HueyAgents.servers()|
----@return huey.Agent[]?
+---@param on_done fun(agents: plex.Agent[], answered: table<string, true>)?
+---@param servers plex.Server[]? where to look, instead of |PlexAgents.servers()|
+---@return plex.Agent[]?
 ---@return table<string, true>? answered
-HueyAgents.list = function(on_done, servers)
-  servers = servers or HueyAgents.servers()
+PlexAgents.list = function(on_done, servers)
+  servers = servers or PlexAgents.servers()
   local results, pending, out, answered = {}, #servers, nil, {}
   local finish = function()
     out = {}
@@ -190,18 +190,18 @@ HueyAgents.list = function(on_done, servers)
   return out or {}, answered
 end
 
---- Starts the agent (`agent_cmd` of |HueyAgents.config| with `prompt`) in a
+--- Starts the agent (`agent_cmd` of |PlexAgents.config| with `prompt`) in a
 --- new terminal of the server at `addr`, or of this nvim when `addr` is nil.
 --- The server's windows stay as they are. It does not start a server: with
---- |huey.projects|, get a workspace's with |HueyProjects.ensure()|.
+--- |plex.projects|, get a workspace's with |PlexProjects.ensure()|.
 ---@param addr string?
 ---@param prompt string
 ---@return integer? bufnr of the terminal in that server
 ---@usage >lua
----   HueyAgents.add(nil, 'fix the failing test')
----   HueyAgents.add(HueyProjects.ensure('app', 'login'), 'fix the login bug')
+---   PlexAgents.add(nil, 'fix the failing test')
+---   PlexAgents.add(PlexProjects.ensure('app', 'login'), 'fix the login bug')
 --- <
-HueyAgents.add = function(addr, prompt)
+PlexAgents.add = function(addr, prompt)
   local cmd, err = H.agent_cmd(prompt)
   if not cmd then return H.notify(err, 'ERROR') end
   local buf = rpc.run(addr, H.code_start, { cmd, prompt })
@@ -211,10 +211,10 @@ HueyAgents.add = function(addr, prompt)
   return buf
 end
 
---- Deletes the terminal of `agent`, from |HueyAgents.list()|, which stops it.
----@param agent huey.Agent
+--- Deletes the terminal of `agent`, from |PlexAgents.list()|, which stops it.
+---@param agent plex.Agent
 ---@return boolean? true when the terminal is gone
-HueyAgents.remove = function(agent)
+PlexAgents.remove = function(agent)
   local ok = rpc.run(agent.server.addr, H.code_remove, { agent.bufnr })
   if not ok then
     H.notify(
@@ -225,30 +225,30 @@ HueyAgents.remove = function(agent)
   return ok
 end
 
---- Shows the terminal of `agent`, from |HueyAgents.list()|, in its server,
+--- Shows the terminal of `agent`, from |PlexAgents.list()|, in its server,
 --- then moves the UI there with |:connect| when it is another server.
----@param agent huey.Agent
-HueyAgents.open = function(agent)
+---@param agent plex.Agent
+PlexAgents.open = function(agent)
   rpc.run(agent.server.addr, 'vim.cmd.buffer(...)', { agent.bufnr })
   rpc.connect(agent.server.addr)
 end
 
 -- Helper data ================================================================
 
-H.default_config = vim.deepcopy(HueyAgents.config)
+H.default_config = vim.deepcopy(PlexAgents.config)
 
 -- Lua run inside a server. Each gets its arguments as `...`.
 
--- Terminals with a status (see |huey.term|), plus running ones that
+-- Terminals with a status (see |plex.term|), plus running ones that
 -- reported a status before but have none now, and running ones
--- `HueyAgents.add()` started that have not reported yet. Runs of the
+-- `PlexAgents.add()` started that have not reported yet. Runs of the
 -- nvim-run skill report a status too, but they are no agents.
 H.code_list = [[
-  local term = rawget(_G, 'HueyTerm')
+  local term = rawget(_G, 'PlexTerm')
   local out = {}
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_valid(b) and vim.bo[b].buftype == 'terminal' and not vim.b[b].nvim_run then
-      local prompt = vim.b[b].huey_prompt
+      local prompt = vim.b[b].plex_prompt
       local running = vim.fn.jobwait({ vim.bo[b].channel }, 0)[1] == -1
       local listed = term and (term.get_status(b) or term.is_agent(b))
         or (prompt and running)
@@ -258,7 +258,7 @@ H.code_list = [[
           name = vim.api.nvim_buf_get_name(b),
           title = vim.b[b].term_title,
           prompt = prompt,
-          program = vim.b[b].huey_program,
+          program = vim.b[b].plex_program,
           status = term and term.get_status(b),
         }
       end
@@ -273,9 +273,9 @@ H.code_start = [[
   local cmd, prompt = ...
   local buf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_call(buf, function() vim.fn.jobstart(cmd, { term = true }) end)
-  vim.b[buf].huey_prompt = prompt
+  vim.b[buf].plex_prompt = prompt
   -- a terminal title that is only this says nothing
-  vim.b[buf].huey_program = vim.fs.basename(cmd[1])
+  vim.b[buf].plex_program = vim.fs.basename(cmd[1])
   return buf
 ]]
 
@@ -298,7 +298,7 @@ H.code_remove = [[
 
 -- The command that starts the agent with `prompt`, or nil and why not
 H.agent_cmd = function(prompt)
-  local spec = HueyAgents.config.agent_cmd
+  local spec = PlexAgents.config.agent_cmd
   if type(spec) == 'function' then
     local ok, cmd = pcall(spec, prompt)
     if not ok then return nil, 'agent_cmd failed: ' .. cmd end
@@ -308,7 +308,7 @@ H.agent_cmd = function(prompt)
     return cmd
   end
   if type(spec) ~= 'table' or #spec == 0 then
-    return nil, "agent_cmd is not set: set it in require('huey.agents').setup()"
+    return nil, "agent_cmd is not set: set it in require('plex.agents').setup()"
   end
   return vim.list_extend(vim.deepcopy(spec), { prompt })
 end
@@ -353,4 +353,4 @@ H.notify = function(msg, level)
   vim.notify('agents: ' .. msg, vim.log.levels[level or 'INFO'])
 end
 
-return HueyAgents
+return PlexAgents

@@ -1,12 +1,12 @@
-# huey.explorer
+# plex.explorer
 
 ### Explore projects, workspaces and agents
 
-See more details in [Features](#features) and [Documentation](../doc/huey-explorer.txt).
+See more details in [Features](#features) and [Documentation](../doc/plex-explorer.txt).
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). See its
+⦿ This is a part of [plex](https://github.com/pfesenmeier/plex.nvim). See its
 page for installation, dependencies and common design principles.
 
 ---
@@ -69,18 +69,18 @@ flowchart TB
   ui["nvim UI (TUI)"]
 
   subgraph A["server nvim/default (on screen)"]
-    explorer["huey.explorer<br/>statusline count"]
-    termA["huey.term"]
+    explorer["plex.explorer<br/>statusline count"]
+    termA["plex.term"]
     agentA["agent terminal"]
   end
 
   subgraph B["server nvim/feature"]
-    termB["huey.term"]
+    termB["plex.term"]
     agentB["agent terminal"]
   end
 
   subgraph C["server api/default"]
-    termC["huey.term"]
+    termC["plex.term"]
     agentC["agent terminal"]
   end
 
@@ -102,9 +102,9 @@ flowchart TB
 ```
 
 1. **Agent to its server.** An agent (e.g. Claude Code) in a terminal buffer
-   sends its status as an OSC 7501 escape sequence. `huey.term` in that
+   sends its status as an OSC 7501 escape sequence. `plex.term` in that
    server keeps the latest status per buffer, shows it in the tabline and
-   fires `User HueyTermStatus`. The status stays in that server until someone
+   fires `User PlexTermStatus`. The status stays in that server until someone
    asks.
 2. **Server to your terminal.** The server your UI is attached to forwards
    the most urgent status of its terminals to your terminal emulator.
@@ -122,23 +122,23 @@ flowchart TB
 
 ## Installation
 
-Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that. Needs
-`huey.projects` set up first, `huey.agents` (set it up only to change
-`agent_cmd`; the explorer looks in the servers of `huey.projects`, whatever its
-`servers` says), and `huey.term` in every project server for agent states.
+Part of [plex](https://github.com/pfesenmeier/plex.nvim); install that. Needs
+`plex.projects` set up first, `plex.agents` (set it up only to change
+`agent_cmd`; the explorer looks in the servers of `plex.projects`, whatever its
+`servers` says), and `plex.term` in every project server for agent states.
 
 ## Setup
 
 Needs no setup. Map the entry points:
 
 ```lua
-local explorer = require('huey.explorer')
+local explorer = require('plex.explorer')
 vim.keymap.set('n', '<Leader>ep', explorer.open, { desc = 'Projects' })
 vim.keymap.set('n', '<Leader>ew', explorer.open_workspaces, { desc = 'Workspaces' })
 vim.keymap.set('n', '<Leader>ea', explorer.open_agents, { desc = 'Agents' })
 ```
 
-`require('huey.explorer').setup()` only creates the global `HueyExplorer`.
+`require('plex.explorer').setup()` only creates the global `PlexExplorer`.
 
 ## Similar plugins
 

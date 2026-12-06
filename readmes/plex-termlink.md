@@ -1,12 +1,12 @@
-# huey.termlink
+# plex.termlink
 
 ### Clickable OSC 8 links in terminal buffers
 
-See more details in [Features](#features) and [Documentation](../doc/huey-termlink.txt).
+See more details in [Features](#features) and [Documentation](../doc/plex-termlink.txt).
 
 ---
 
-⦿ This is a part of [huey](https://github.com/pfesenmeier/huey.nvim). See its
+⦿ This is a part of [plex](https://github.com/pfesenmeier/plex.nvim). See its
 page for installation, dependencies and common design principles.
 
 ---
@@ -30,13 +30,13 @@ absolute one, which scraping the screen could not recover.
 
 ## Installation
 
-Part of [huey](https://github.com/pfesenmeier/huey.nvim); install that. Needs no
+Part of [plex](https://github.com/pfesenmeier/plex.nvim); install that. Needs no
 other module.
 
 ## Setup
 
 ```lua
-require('huey.termlink').setup()
+require('plex.termlink').setup()
 ```
 
 Claude Code only links file paths in its verbose view: set

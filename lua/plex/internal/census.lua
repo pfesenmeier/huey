@@ -1,39 +1,39 @@
--- Every agent in every server of 'huey.projects', read for 'huey.explorer':
+-- Every agent in every server of 'plex.projects', read for 'plex.explorer':
 -- its panes and its statusline count share one read and one poll. Internal:
 -- no setup, no global, no docs of its own.
 --
--- A read asks every server at once (see |HueyAgents.list()|) and indexes the
+-- A read asks every server at once (see |PlexAgents.list()|) and indexes the
 -- answers into a census: `Census.index()` builds one, pure. `Census.read()`
 -- reads now and waits; `Census.watch()` has the census re-read in the
 -- background and passes each new one on. However many watch, one timer polls
 -- and one read is ever in flight; a background read that a newer read
 -- overtook is dropped.
-local projects = require('huey.projects')
-local agents = require('huey.agents')
+local projects = require('plex.projects')
+local agents = require('plex.agents')
 
 local Census = {}
 local H = {}
 
 --- What the agents look like, as of one read. `running` holds the labels
---- (see |HueyProjects.label()|) of the servers that answered, and
+--- (see |PlexProjects.label()|) of the servers that answered, and
 --- `running_projects` their project names. Agents are indexed by their
 --- server's label and by project. `current` is the workspace this nvim is in.
---- @class huey.Census
---- @field agents huey.Agent[]
---- @field by_label table<string, huey.Agent[]>
---- @field by_project table<string, huey.Agent[]>
+--- @class plex.Census
+--- @field agents plex.Agent[]
+--- @field by_label table<string, plex.Agent[]>
+--- @field by_project table<string, plex.Agent[]>
 --- @field running table<string, true>
 --- @field running_projects table<string, true>
 --- @field current { name: string, index: integer, label: string }?
 
 --- Builds a census from a read of `servers`: the agents `list` found and the
---- addresses that `answered`, with `current` as |HueyProjects.current()|
+--- addresses that `answered`, with `current` as |PlexProjects.current()|
 --- gives it.
 --- @param servers { project: string, addr: string, label: string }[]
---- @param list huey.Agent[]
+--- @param list plex.Agent[]
 --- @param answered table<string, true>?
 --- @param current { name: string, index: integer, workspace: string? }?
---- @return huey.Census
+--- @return plex.Census
 Census.index = function(servers, list, answered, current)
   answered = answered or {}
   local c = {
@@ -71,10 +71,10 @@ end
 
 --- Agents of `project` in census `c`, only those in `workspace` when given,
 --- or of every project when `project` is nil.
---- @param c huey.Census
+--- @param c plex.Census
 --- @param project string?
 --- @param workspace string?
---- @return huey.Agent[]
+--- @return plex.Agent[]
 Census.agents_in = function(c, project, workspace)
   if not project then return c.agents end
   if not workspace then return c.by_project[project] or {} end
@@ -83,7 +83,7 @@ end
 
 --- Reads every server now and waits for the answers. For what was just
 --- done; it overtakes a background read in flight. Watchers are not told.
---- @return huey.Census
+--- @return plex.Census
 Census.read = function()
   H.reads = H.reads + 1
   local servers = H.servers()
@@ -93,7 +93,7 @@ Census.read = function()
 end
 
 --- The census of the last read, nil before any.
---- @return huey.Census?
+--- @return plex.Census?
 Census.last = function() return H.last end
 
 --- Re-reads in the background every `ms` (or faster, while another watcher
@@ -101,7 +101,7 @@ Census.last = function() return H.last end
 --- With `now`, the first read starts at once. Returns a function that stops
 --- watching; the poll stops with the last watcher.
 --- @param ms integer
---- @param on_read fun(census: huey.Census)
+--- @param on_read fun(census: plex.Census)
 --- @param now boolean?
 --- @return fun()
 Census.watch = function(ms, on_read, now)
@@ -144,9 +144,9 @@ H.timer = nil
 H.reading = false
 H.reads = 0
 
--- The servers to look for agents in: those of |huey.projects|, which name the
+-- The servers to look for agents in: those of |plex.projects|, which name the
 -- project and workspace each agent is in, whatever `servers` of
--- |HueyAgents.config| says. Not probed: the read itself says which answer.
+-- |PlexAgents.config| says. Not probed: the read itself says which answer.
 H.servers = function() return projects.servers({ probe = false }) end
 
 -- Polls at the fastest interval any watcher asks for, first after `first` ms

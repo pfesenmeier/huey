@@ -1,4 +1,4 @@
-# huey
+# plex
 
 Run coding agents side by side, each in its own workspace (a jj workspace
 or git worktree), and see what all of them are doing from one Neovim.
@@ -11,26 +11,26 @@ or git worktree), and see what all of them are doing from one Neovim.
 1. Install it, e.g. with `vim.pack`:
 
    ```lua
-   vim.pack.add({ 'https://github.com/pfesenmeier/huey.nvim' })
+   vim.pack.add({ 'https://github.com/pfesenmeier/plex.nvim' })
    ```
 
 2. Set it up in your config (not lazily, see [below](#setup)):
 
    ```lua
-   require('huey.projects').setup()
-   require('huey.term').setup()
+   require('plex.projects').setup()
+   require('plex.term').setup()
 
-   local explorer = require('huey.explorer')
+   local explorer = require('plex.explorer')
    vim.keymap.set('n', '<Leader>ep', explorer.open, { desc = 'Projects' })
    vim.keymap.set('n', '<Leader>ew', explorer.open_workspaces, { desc = 'Workspaces' })
    vim.keymap.set('n', '<Leader>ea', explorer.open_agents, { desc = 'Agents' })
    ```
 
-3. Add a project: `:HueyProjectAdd ~/code/app`, or `:HueyProjectAdd` alone to
+3. Add a project: `:PlexProjectAdd ~/code/app`, or `:PlexProjectAdd` alone to
    pick a folder.
 
 4. Press `<Leader>ep`, move to the project and press `l` to see its
-   workspaces. Add a line `login/fix the login bug` and press `=`: huey
+   workspaces. Add a line `login/fix the login bug` and press `=`: plex
    creates workspace `login` and starts Claude Code in it with that prompt.
 
 5. Watch it work. Each agent shows its state (`∿` working, `⏸` waiting for
@@ -48,27 +48,27 @@ Each module is set up on its own, in the style of
 
 | Module | What it does | Overview | Help |
 | --- | --- | --- | --- |
-| huey.projects | Projects, their workspaces, and an nvim server for each | [README](readmes/huey-projects.md) | [Help](doc/huey-projects.txt) |
-| huey.agents | Start, list and stop agents in this nvim or any workspace | [README](readmes/huey-agents.md) | [Help](doc/huey-agents.txt) |
-| huey.explorer | Floating panes to see and edit projects, workspaces and agents | [README](readmes/huey-explorer.md) | [Help](doc/huey-explorer.txt) |
-| huey.term | Agent state in terminal buffers: tabline icons and notifications | [README](readmes/huey-term.md) | [Help](doc/huey-term.txt) |
-| huey.termlink | Clickable links in terminal buffers | [README](readmes/huey-termlink.md) | [Help](doc/huey-termlink.txt) |
+| plex.projects | Projects, their workspaces, and an nvim server for each | [README](readmes/plex-projects.md) | [Help](doc/plex-projects.txt) |
+| plex.agents | Start, list and stop agents in this nvim or any workspace | [README](readmes/plex-agents.md) | [Help](doc/plex-agents.txt) |
+| plex.explorer | Floating panes to see and edit projects, workspaces and agents | [README](readmes/plex-explorer.md) | [Help](doc/plex-explorer.txt) |
+| plex.term | Agent state in terminal buffers: tabline icons and notifications | [README](readmes/plex-term.md) | [Help](doc/plex-term.txt) |
+| plex.termlink | Clickable links in terminal buffers | [README](readmes/plex-termlink.md) | [Help](doc/plex-termlink.txt) |
 
-`huey.explorer` needs `huey.projects` and `huey.agents`. `huey.agents`
+`plex.explorer` needs `plex.projects` and `plex.agents`. `plex.agents`
 stands alone, in this nvim, and finds agents in every workspace when
-`huey.projects` is set up. Agent states need `huey.term`. The rest stand
+`plex.projects` is set up. Agent states need `plex.term`. The rest stand
 alone.
 
 ## Agents
 
 Claude Code by default. Any other agent works, one kind at a time: set
-`agent_cmd` (see [huey.agents](readmes/huey-agents.md#agents)). An agent
+`agent_cmd` (see [plex.agents](readmes/plex-agents.md#agents)). An agent
 shows its state when it reports it through the
-[agent status protocol](readmes/huey-term.md#protocol), as Claude Code does.
+[agent status protocol](readmes/plex-term.md#protocol), as Claude Code does.
 
 ## Setup
 
-Set up `huey.projects` and `huey.term` in your config itself, not lazily:
+Set up `plex.projects` and `plex.term` in your config itself, not lazily:
 every workspace's Neovim loads the same config, and needs them to report and
 find agents.
 
@@ -76,10 +76,10 @@ Other plugin managers:
 
 ```lua
 -- mini.deps
-MiniDeps.add('pfesenmeier/huey.nvim')
+MiniDeps.add('pfesenmeier/plex.nvim')
 
 -- lazy.nvim
-{ 'pfesenmeier/huey.nvim', lazy = false }
+{ 'pfesenmeier/plex.nvim', lazy = false }
 ```
 
 Optional tools:
@@ -100,14 +100,14 @@ To install them, paste this into your agent:
 
 ```text
 Install the agent skills nvim-run and nvim-state from the skills/ folder of
-https://github.com/pfesenmeier/huey.nvim into your user-level skills folder.
+https://github.com/pfesenmeier/plex.nvim into your user-level skills folder.
 
-1. Find huey.nvim's skills/ folder. If Neovim has huey.nvim installed as a
+1. Find plex.nvim's skills/ folder. If Neovim has plex.nvim installed as a
    plugin, use its copy, so the skills update with the plugin. This prints
    <copy>/skills/nvim-run/SKILL.md, or nothing:
      nvim --headless -c 'lua io.write(vim.api.nvim_get_runtime_file("skills/nvim-run/SKILL.md", false)[1] or "")' +q
    If it prints nothing, clone the repo and use its skills/ folder:
-     git clone --depth 1 https://github.com/pfesenmeier/huey.nvim ~/.local/share/huey.nvim
+     git clone --depth 1 https://github.com/pfesenmeier/plex.nvim ~/.local/share/plex.nvim
 2. Symlink the nvim-run and nvim-state folders from that skills/ folder into
    your skills folder, creating it if needed. If something of that name is
    already there, show me what it is and ask before replacing it.
@@ -118,18 +118,18 @@ https://github.com/pfesenmeier/huey.nvim into your user-level skills folder.
 
 ## Principles
 
-- **Modules.** Each is one file under `lua/huey/`, and everything it does is
-  a function you can call (`:lua HueyProjects.pick()`). Helpers they share
-  live under `lua/huey/internal/`: no setup, no global, no docs.
+- **Modules.** Each is one file under `lua/plex/`, and everything it does is
+  a function you can call (`:lua PlexProjects.pick()`). Helpers they share
+  live under `lua/plex/internal/`: no setup, no global, no docs.
 - **Setup.** `setup()` creates a global named after the module
-  (`HueyProjects`, `HueyTerm`, ...) and merges your options over the
-  defaults documented as `config`, e.g. `:h HueyProjects.config`.
+  (`PlexProjects`, `PlexTerm`, ...) and merges your options over the
+  defaults documented as `config`, e.g. `:h PlexProjects.config`.
 - **Mappings.** No global mappings; each module suggests some. Mappings in a
   module's own buffers never replace one you made.
 - **Colors.** Built-in highlight groups only, so your color scheme applies.
 
 How the Neovims talk to each other: see the
-[explorer's architecture](readmes/huey-explorer.md#architecture).
+[explorer's architecture](readmes/plex-explorer.md#architecture).
 
 ## Contributing
 

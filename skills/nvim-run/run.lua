@@ -29,12 +29,12 @@ H.is_running = function(buf)
   return chan and fn.jobwait({ chan }, 0)[1] == -1 or false
 end
 
---- Shows the run's status in the tabline, when the huey terminal module is set
+--- Shows the run's status in the tabline, when the plex terminal module is set
 --- up. By buffer rather than pid, since the exit is reported after the job is gone.
 H.report = function(buf, record)
-  if not (_G.HueyTerm and _G.HueyTerm.report_buf) then return end
+  if not (_G.PlexTerm and _G.PlexTerm.report_buf) then return end
   record.app = 'nvim-run'
-  pcall(_G.HueyTerm.report_buf, buf, record)
+  pcall(_G.PlexTerm.report_buf, buf, record)
 end
 
 --- Writes the exit code next to the log. Written then renamed, so the client

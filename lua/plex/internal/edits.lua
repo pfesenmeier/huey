@@ -1,4 +1,4 @@
--- What the edits to an explorer pane mean, as 'huey.explorer' applies them on
+-- What the edits to an explorer pane mean, as 'plex.explorer' applies them on
 -- `=`. Pure: takes what the pane listed and what its lines read now, returns
 -- what to do, and touches no buffer, window, server or disk. Internal: no
 -- setup, no global, no docs of its own.
@@ -14,8 +14,8 @@
 local Edits = {}
 local H = {}
 
----@alias huey.Row { text: string, item: table }
----@alias huey.Line { row: huey.Row?, text: string }
+---@alias plex.Row { text: string, item: table }
+---@alias plex.Line { row: plex.Row?, text: string }
 
 --- Matches the lines of a pane to the `rows` it listed. `texts` are its
 --- lines now, `marks` the row marks on them as `{ id, lnum, invalid }`, where
@@ -26,11 +26,11 @@ local H = {}
 ---
 --- Returns, by line, the row each is (nil for a new one) and its trimmed text,
 --- and the rows no line is, which were deleted. A blank line is no row.
----@param rows huey.Row[]
+---@param rows plex.Row[]
 ---@param texts string[]
 ---@param marks { [1]: integer, [2]: integer, [3]: boolean? }[]
----@return huey.Line[] lines
----@return huey.Row[] removed
+---@return plex.Line[] lines
+---@return plex.Row[] removed
 Edits.diff = function(rows, texts, marks)
   local out, claimed = {}, {}
   for i, text in ipairs(texts) do
@@ -60,10 +60,10 @@ end
 
 --- Plans the project pane: a deleted line removes its project. The current
 --- project is where this nvim runs, so it is kept. New lines are not projects
---- to add; that takes a folder, which `:HueyProjectAdd` picks. A project whose
+--- to add; that takes a folder, which `:PlexProjectAdd` picks. A project whose
 --- line was edited stays as it is: it is renamed in the store.
----@param lines huey.Line[]
----@param removed huey.Row[]
+---@param lines plex.Line[]
+---@param removed plex.Row[]
 ---@param ctx { current: string?, store: string }
 ---@return { changes: string[][], warnings: string[], remove: string[] }
 Edits.projects = function(lines, removed, ctx)
@@ -76,7 +76,7 @@ Edits.projects = function(lines, removed, ctx)
   end
   local added = H.added(lines)
   if #added > 0 then
-    warnings[#warnings + 1] = 'adding projects is not supported, use :HueyProjectAdd; ignored '
+    warnings[#warnings + 1] = 'adding projects is not supported, use :PlexProjectAdd; ignored '
       .. table.concat(added, ', ')
   end
   local renamed = {}
@@ -104,8 +104,8 @@ end
 --- workspace's line renamed to another name removes it and creates the new
 --- one. The workspaces `ctx.keep` names (the default and current ones) are
 --- never removed.
----@param lines huey.Line[]
----@param removed huey.Row[]
+---@param lines plex.Line[]
+---@param removed plex.Row[]
 ---@param ctx { keep: table<string, true> }
 ---@return { changes: string[][], warnings: string[], remove: string[], create: string[], start: string[][] }
 ---   `start` holds `{ workspace, prompt }` pairs
@@ -163,8 +163,8 @@ end
 --- one with the line as its prompt, in a pane of one workspace
 --- (`ctx.single`). An agent's line that was edited keeps its agent: agents
 --- can't be renamed.
----@param lines huey.Line[]
----@param removed huey.Row[]
+---@param lines plex.Line[]
+---@param removed plex.Row[]
 ---@param ctx { single: boolean }
 ---@return { changes: string[][], warnings: string[], remove: table[], start: string[] }
 ---   `remove` holds the agents (rows' items), `start` the prompts

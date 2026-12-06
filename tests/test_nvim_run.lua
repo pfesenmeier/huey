@@ -176,8 +176,8 @@ T['runs in the caller cwd with pagers off'] = function()
   eq(lines[2], 'pager=cat git=cat')
 end
 
-T['reports the outcome to HueyTerm'] = function()
-  child.lua([[require('huey.term').setup()]])
+T['reports the outcome to PlexTerm'] = function()
+  child.lua([[require('plex.term').setup()]])
   -- shown in a window, so the finished run is kept to check
   local release, done = start_held('rightbelow vnew', 4)
   child.lua('vim.api.nvim_win_set_buf(_G.other_win, vim.b[_G.claude].nvim_run_buf)')
@@ -185,11 +185,11 @@ T['reports the outcome to HueyTerm'] = function()
   wait_file(done)
   eq(
     child.wait_for(
-      [[(HueyTerm.get_status(vim.b[_G.claude].nvim_run_buf) or {}).state == "error"]]
+      [[(PlexTerm.get_status(vim.b[_G.claude].nvim_run_buf) or {}).state == "error"]]
     ),
     true
   )
-  local status = child.lua_get('HueyTerm.get_status(vim.b[_G.claude].nvim_run_buf)')
+  local status = child.lua_get('PlexTerm.get_status(vim.b[_G.claude].nvim_run_buf)')
   eq(status.app, 'nvim-run')
   eq(status.msg, 'exit 4')
 end

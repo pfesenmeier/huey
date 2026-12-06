@@ -1,5 +1,5 @@
--- 'huey.internal.census' on its own: indexing a read, and one poll shared by
--- every watcher. `HueyAgents.list()` is stubbed, so no server is asked.
+-- 'plex.internal.census' on its own: indexing a read, and one poll shared by
+-- every watcher. `PlexAgents.list()` is stubbed, so no server is asked.
 -- 'tests/test_explorer.lua' covers the panes and statusline that watch it.
 local helpers = dofile('tests/helpers.lua')
 
@@ -10,7 +10,7 @@ local new_set = MiniTest.new_set
 local temp = {}
 
 --- Projects `alpha` and `beta`, with servers `alpha`, `alpha/x` and `beta`.
---- `HueyAgents.list()` counts its calls in `_G.reads`, answers from
+--- `PlexAgents.list()` counts its calls in `_G.reads`, answers from
 --- `_G.found` (agents by server label) and, in the background, only when
 --- `_G.answer()` is called, so a test decides when each read comes back.
 local setup = function()
@@ -19,7 +19,7 @@ local setup = function()
   child.lua(
     [[
     local root = ...
-    local projects = require('huey.projects')
+    local projects = require('plex.projects')
     projects.setup({ store = root .. '/projects.json', server_dir = root .. '/servers' })
     projects.servers = function()
       return {
@@ -29,7 +29,7 @@ local setup = function()
       }
     end
     _G.found, _G.reads, _G.waiting = {}, 0, {}
-    local agents = require('huey.agents')
+    local agents = require('plex.agents')
     agents.list = function(on_done, servers)
       _G.reads = _G.reads + 1
       local out, answered = {}, {}
@@ -44,7 +44,7 @@ local setup = function()
     end
     -- answers the oldest read still waiting
     _G.answer = function() table.remove(_G.waiting, 1)() end
-    _G.census = require('huey.internal.census')
+    _G.census = require('plex.internal.census')
   ]],
     { root }
   )
