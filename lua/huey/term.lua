@@ -18,7 +18,9 @@
 ---   blocked on.
 ---
 --- - Tells your terminal emulator the most urgent status of all terminals, as
----   OSC 7501 of its own, so its tab can show it.
+---   OSC 7501 of its own, so its tab can show it. That is the terminals of the
+---   nvim your UI is attached to: after |:connect| to another, the tab shows
+---   that one's. The agents of every nvim are in |huey.explorer|.
 ---
 --- - Fires `User HueyTermStatus` with `{ buf, status }` on every change, and
 ---   lets a task runner that owns a terminal report for it
@@ -163,10 +165,12 @@ local forwarded = H.encode_status(nil)
 
 --- Tells the outer terminal the most urgent status across every terminal, so
 --- one agent finishing does not hide another that is still working or waiting
---- on the user. Sends only when that status changes.
-H.forward_status = function()
+--- on the user. Sends only when that status changes, unless `always`: the
+--- outer terminal may hold another nvim's, after the UI moved here.
+--- @param always boolean?
+H.forward_status = function(always)
   local sequence = H.encode_status(HueyTerm.get_editor_icon())
-  if sequence == forwarded then return end
+  if sequence == forwarded and not always then return end
   forwarded = sequence
   vim.api.nvim_ui_send(sequence)
 end
@@ -174,8 +178,9 @@ end
 ---@param buf integer
 ---@param status huey.Status
 H.notify = function(buf, status)
-  -- nvim-run runs are not agents, so they keep their tabline icon but never notify
-  if status.app == 'nvim-run' then return end
+  -- nvim-run runs are not agents, so they keep their tabline icon but never
+  -- notify. nvim-run marks its terminals before they report anything.
+  if vim.b[buf].nvim_run then return end
 
   local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ':t')
 
@@ -231,14 +236,15 @@ HueyTerm.get_icon = function(buf)
   return Status.icon(status.state, status.progress)
 end
 
---- The full status of a terminal buffer, or nil when it has none.
+--- The full status of a terminal buffer, or nil when it has none. A copy:
+--- changing it changes nothing here.
 ---@param buf integer
 ---@return huey.Status?
-HueyTerm.get_status = function(buf) return bufstatuses[buf] end
+HueyTerm.get_status = function(buf) return vim.deepcopy(bufstatuses[buf]) end
 
---- Every terminal buffer with a status.
+--- Every terminal buffer with a status. A copy, as |HueyTerm.get_status()|.
 ---@return table<integer, huey.Status>
-HueyTerm.statuses = function() return bufstatuses end
+HueyTerm.statuses = function() return vim.deepcopy(bufstatuses) end
 
 --- True for a running terminal that has reported a status, even when it has no
 --- status right now (e.g. one that sent state=clear).
@@ -346,6 +352,12 @@ H.create_autocmds = function()
     end,
   })
 
+  vim.api.nvim_create_autocmd({ 'UIEnter' }, {
+    group = gr,
+    desc = 'Tell a UI that moved here the status of this nvim',
+    callback = function() H.forward_status(true) end,
+  })
+
   vim.api.nvim_create_autocmd({ 'BufWipeout' }, {
     group = gr,
     desc = 'Forget a wiped buffer so a reused number starts clean',
@@ -377,14 +389,15 @@ H.sort_status = function(first, second)
   return a < b
 end
 
---- The most urgent status across all terminals.
+--- The most urgent status across all terminals. A copy, as
+--- |HueyTerm.get_status()|.
 --- @return huey.Status|nil
 HueyTerm.get_editor_icon = function()
   local values = vim.tbl_values(bufstatuses)
 
   table.sort(values, H.sort_status)
 
-  return values[1]
+  return vim.deepcopy(values[1])
 end
 
 --- Module setup

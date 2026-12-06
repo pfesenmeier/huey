@@ -9,6 +9,14 @@
   to do with agent status, was undocumented, and broke on folders whose
   names need escaping, such as ones with spaces. To keep it, copy the
   snippet in `:help terminal-osc7` into your config.
+- When your UI moves to an nvim with `:connect`, that nvim tells your
+  terminal emulator its own agent status at once. Before, the tab kept the
+  status of the nvim the UI came from until something changed.
+- `get_status()`, `statuses()` and `get_editor_icon()` return copies, so a
+  caller can no longer change the module's own records by accident.
+- nvim-run's terminals are recognised by the `b:nvim_run` it sets on them,
+  as `huey.agents` already did, rather than by the `app` they report, so
+  they never notify even before they report.
 
 ### huey.projects
 

@@ -217,6 +217,16 @@ end
 
 T['the outer terminal'] = new_set()
 
+T['the outer terminal']['hears it again when a UI moves here'] = function()
+  record_sent()
+  start_term(osc('state=working') .. '; sleep 30')
+  wait_icon('∿')
+  eq(sent(), { '\27]7501;state=working\27\\' })
+  -- as when `:connect` attaches a UI that showed another nvim's status
+  child.lua([[vim.api.nvim_exec_autocmds('UIEnter', {})]])
+  eq(sent(), { '\27]7501;state=working\27\\', '\27]7501;state=working\27\\' })
+end
+
 T['the outer terminal']['hears working over done'] = function()
   record_sent()
   start_term(osc('state=working') .. '; sleep 30')
@@ -317,17 +327,20 @@ T['takes a status by buffer after the job has exited'] = function()
   eq(is_agent(), false)
 end
 
-T['does not notify for an nvim-run status'] = function()
+T['does not notify for a terminal nvim-run marked as its own'] = function()
   start_term('sleep 30')
   child.lua([[
     _G.notified = {}
     vim.notify = function(msg) table.insert(_G.notified, msg) end
+    vim.b[_G.term_buf].nvim_run = { argv = { 'make' } }
   ]])
   child.lua(
-    [[HueyTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 1', app = 'nvim-run' })]]
+    -- the marker alone decides, whoever reports
+    [[HueyTerm.report_buf(_G.term_buf, { state = 'error', msg = 'exit 1' })]]
   )
   eq(icon(), '⊘')
   eq(child.lua_get('#_G.notified'), 0)
+  child.lua('vim.b[_G.term_buf].nvim_run = nil')
   child.lua(
     [[HueyTerm.report_buf(_G.term_buf, { state = 'done', app = 'claude-code' })]]
   )
@@ -359,6 +372,18 @@ T['leaves OSC 7 to nvim: the cwd does not follow the terminal'] = function()
   eq(child.fn.getcwd(), cwd)
   eq(child.lua_get('vim.b[_G.term_buf].osc7_dir'), vim.NIL)
   vim.fn.delete(dir, 'rf')
+end
+
+T['statuses are copies'] = function()
+  start_term(osc('state=working') .. '; sleep 30')
+  wait_icon('∿')
+  child.lua([[
+    HueyTerm.statuses()[_G.term_buf].state = 'done'
+    HueyTerm.get_status(_G.term_buf).state = 'done'
+    HueyTerm.get_editor_icon().state = 'done'
+  ]])
+  eq(status().state, 'working')
+  eq(icon(), '∿')
 end
 
 return T

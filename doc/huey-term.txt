@@ -19,7 +19,9 @@ Features:
   blocked on.
 
 - Tells your terminal emulator the most urgent status of all terminals, as
-  OSC 7501 of its own, so its tab can show it.
+  OSC 7501 of its own, so its tab can show it. That is the terminals of the
+  nvim your UI is attached to: after |:connect| to another, the tab shows
+  that one's. The agents of every nvim are in |huey.explorer|.
 
 - Fires `User HueyTermStatus` with `{ buf, status }` on every change, and
   lets a task runner that owns a terminal report for it
@@ -101,7 +103,8 @@ Return ~
 ------------------------------------------------------------------------------
                                                          *HueyTerm.get_status()*
                           `HueyTerm.get_status`({buf})
-The full status of a terminal buffer, or nil when it has none.
+The full status of a terminal buffer, or nil when it has none. A copy:
+changing it changes nothing here.
 Parameters ~
 {buf} `(integer)`
 Return ~
@@ -110,7 +113,7 @@ Return ~
 ------------------------------------------------------------------------------
                                                            *HueyTerm.statuses()*
                              `HueyTerm.statuses`()
-Every terminal buffer with a status.
+Every terminal buffer with a status. A copy, as |HueyTerm.get_status()|.
 Return ~
 `(table<integer, huey.Status>)`
 
@@ -139,7 +142,8 @@ Return ~
 ------------------------------------------------------------------------------
                                                     *HueyTerm.get_editor_icon()*
                           `HueyTerm.get_editor_icon`()
-The most urgent status across all terminals.
+The most urgent status across all terminals. A copy, as
+|HueyTerm.get_status()|.
 Return ~
 `(huey.Status|nil)`
 
