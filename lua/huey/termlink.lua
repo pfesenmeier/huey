@@ -392,7 +392,7 @@ H.flush = function(buf)
         invalidate = true,
         undo_restore = false,
       })
-      -- The text is the staleness key: see `H.link_at`.
+      -- The text is the staleness key: see `HueyTermLink.get_link()`.
       st.links[id] = {
         uri = link.uri,
         text = table.concat(
@@ -446,12 +446,19 @@ H.on_term_request = function(ev)
   end
 end
 
---- URI of the link covering a position, if any.
+--- URI of the link at a position of terminal `buf`, if any: the newest one
+--- there whose text is still what it linked. Positions count from 0, as
+--- |nvim_buf_get_extmarks()| does; `col` is a byte offset.
 --- @param buf integer
 --- @param row integer 0-based
 --- @param col integer 0-based byte offset
 --- @return string?
-H.link_at = function(buf, row, col)
+--- @usage >lua
+---   local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+---   HueyTermLink.get_link(0, row - 1, col)
+--- <
+HueyTermLink.get_link = function(buf, row, col)
+  if buf == 0 then buf = vim.api.nvim_get_current_buf() end
   local links = H.bufs[buf] and H.bufs[buf].links
   if not links or next(links) == nil then return nil end
 
@@ -489,6 +496,37 @@ H.link_at = function(buf, row, col)
   return best_uri
 end
 
+--- Every link of terminal `buf`, top to bottom: its URI and the range it
+--- covers, as `{ uri, row, col, end_row, end_col }`, counted from 0 as
+--- |HueyTermLink.get_link()| counts them (`end_col` is exclusive). A link
+--- whose text was since overwritten is gone.
+--- @param buf integer
+--- @return { uri: string, row: integer, col: integer, end_row: integer, end_col: integer }[]
+HueyTermLink.get_links = function(buf)
+  if buf == 0 then buf = vim.api.nvim_get_current_buf() end
+  local links = H.bufs[buf] and H.bufs[buf].links
+  if not links then return {} end
+  local out = {}
+  local marks = vim.api.nvim_buf_get_extmarks(buf, H.ns, 0, -1, { details = true })
+  for _, mark in ipairs(marks) do
+    local link = links[mark[1]]
+    if link then
+      if H.mark_text(buf, mark) == link.text then
+        out[#out + 1] = {
+          uri = link.uri,
+          row = mark[2],
+          col = mark[3],
+          end_row = mark[4].end_row,
+          end_col = mark[4].end_col,
+        }
+      else
+        H.forget(buf, mark[1])
+      end
+    end
+  end
+  return out
+end
+
 --- Puts the file in the window the click came from, replacing the terminal.
 --- The terminal buffer is only hidden -- 'hidden' is on, so its job keeps
 --- running and `<C-o>` or `:b#` brings it back with its links intact.
@@ -516,7 +554,7 @@ end
 --- @param col integer 0-based byte offset
 --- @return TermLinkTarget?
 H.resolve = function(win, row, col)
-  local uri = H.link_at(vim.api.nvim_win_get_buf(win), row, col)
+  local uri = HueyTermLink.get_link(vim.api.nvim_win_get_buf(win), row, col)
   return uri and H.uri_to_target(uri)
 end
 

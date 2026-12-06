@@ -1390,7 +1390,7 @@ end
 
 -- The read is async: let its answer arrive
 local refresh = function()
-  child.lua('_G.explorer.H.refresh()')
+  child.lua('require("huey.census").poll()')
   child.poke_eventloop()
 end
 
@@ -1776,13 +1776,21 @@ T['statusline()'] = new_set()
 
 T['statusline()']['shows an icon and the agent count, nothing when there are none'] = function()
   setup_agents({})
-  -- the fetch is async, so wait for its answer to come back
-  local fetch =
-    'H.status_fetch(); vim.wait(1000, function() return not H.status_fetching end)'
-  child.lua('local H = _G.explorer.H; ' .. fetch)
+  -- the first read starts at once, in the background
   eq(child.lua_get('_G.explorer.statusline()'), '')
   child.lua('_G.agents = { alpha = { ... } }', { working, idle })
-  child.lua('local H = _G.explorer.H; ' .. fetch)
+  -- let the next read's answer come back
+  refresh()
+  eq(child.lua_get('_G.explorer.statusline()'), '󰚩 2')
+end
+
+T['statusline()']['shares the reads of the open explorer'] = function()
+  setup_agents({ alpha = { working } })
+  child.lua('_G.explorer.statusline()')
+  open()
+  child.lua('_G.agents = { alpha = { ... } }', { working, idle })
+  -- the explorer reads for what you just did; the statusline sees it
+  child.lua('require("huey.census").read()')
   eq(child.lua_get('_G.explorer.statusline()'), '󰚩 2')
 end
 

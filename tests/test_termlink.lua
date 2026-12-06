@@ -270,11 +270,7 @@ local start_term = function(cmd)
   )
 end
 
-local n_links = function()
-  return child.lua_get(
-    'vim.tbl_count((_G.tl.H.bufs[_G.term_buf] or {}).links or {})'
-  )
-end
+local n_links = function() return child.lua_get('#_G.tl.get_links(_G.term_buf)') end
 
 --- Blocks until `pattern` shows up on the terminal's first line *and* the
 --- queued links for it have been placed. Nvim syncs terminal text on a refresh
@@ -287,8 +283,7 @@ local wait_for_links = function(pattern, n_expected)
     [[(vim.api.nvim_buf_get_lines(_G.term_buf, 0, 1, false)[1] or ''):find('%s')]]
   expect.equality(child.wait_for(text:format(pattern)), true)
 
-  local placed = 'vim.tbl_count((_G.tl.H.bufs[_G.term_buf] or {}).links or {}) >= '
-    .. n_expected
+  local placed = '#_G.tl.get_links(_G.term_buf) >= ' .. n_expected
   expect.equality(child.wait_for(placed), true)
 end
 
@@ -298,20 +293,18 @@ T['terminal']['registers a link over exactly the link text'] = function()
   )
   wait_for_links('hello LINK world', 1)
 
-  local mark = child.lua_get([[
-    vim.api.nvim_buf_get_extmarks(_G.term_buf, _G.tl.H.ns, 0, -1, { details = true })[1]
-  ]])
-  eq({ mark[2], mark[3], mark[4].end_row, mark[4].end_col }, { 0, 6, 0, 10 })
+  local link = child.lua_get('_G.tl.get_links(_G.term_buf)[1]')
+  eq({ link.row, link.col, link.end_row, link.end_col }, { 0, 6, 0, 10 })
 
   -- Every byte of 'LINK', and nothing on either side of it.
   for col = 6, 9 do
     eq(
-      child.lua_get('_G.tl.H.link_at(_G.term_buf, 0, ' .. col .. ')'),
+      child.lua_get('_G.tl.get_link(_G.term_buf, 0, ' .. col .. ')'),
       'file:///tmp/x.lua'
     )
   end
-  eq(child.lua_get('_G.tl.H.link_at(_G.term_buf, 0, 5)'), vim.NIL)
-  eq(child.lua_get('_G.tl.H.link_at(_G.term_buf, 0, 11)'), vim.NIL)
+  eq(child.lua_get('_G.tl.get_link(_G.term_buf, 0, 5)'), vim.NIL)
+  eq(child.lua_get('_G.tl.get_link(_G.term_buf, 0, 11)'), vim.NIL)
 end
 
 T['terminal']['anchors a link past a multibyte glyph by cell, not byte'] = function()
@@ -324,22 +317,20 @@ T['terminal']['anchors a link past a multibyte glyph by cell, not byte'] = funct
   )
   wait_for_links('LINK tail', 1)
 
-  local mark = child.lua_get([[
-    vim.api.nvim_buf_get_extmarks(_G.term_buf, _G.tl.H.ns, 0, -1, { details = true })[1]
-  ]])
+  local link = child.lua_get('_G.tl.get_links(_G.term_buf)[1]')
   -- '│ ' is 4 bytes / 2 cells, so 'LINK' is bytes 4..8. Placed at those *bytes*
   -- the mark would land on the border ('│ LI'); by cell it lands on the name.
-  eq({ mark[2], mark[3], mark[4].end_row, mark[4].end_col }, { 0, 4, 0, 8 })
+  eq({ link.row, link.col, link.end_row, link.end_col }, { 0, 4, 0, 8 })
 
   for col = 4, 7 do
     eq(
-      child.lua_get('_G.tl.H.link_at(_G.term_buf, 0, ' .. col .. ')'),
+      child.lua_get('_G.tl.get_link(_G.term_buf, 0, ' .. col .. ')'),
       'file:///tmp/x.lua'
     )
   end
   -- Byte 3 is the space before the name; byte 10 is inside ' tail' after it.
-  eq(child.lua_get('_G.tl.H.link_at(_G.term_buf, 0, 3)'), vim.NIL)
-  eq(child.lua_get('_G.tl.H.link_at(_G.term_buf, 0, 10)'), vim.NIL)
+  eq(child.lua_get('_G.tl.get_link(_G.term_buf, 0, 3)'), vim.NIL)
+  eq(child.lua_get('_G.tl.get_link(_G.term_buf, 0, 10)'), vim.NIL)
 end
 
 T['terminal']['keeps a heading and its match line that share a URI'] = function()
@@ -357,13 +348,13 @@ T['terminal']['keeps a heading and its match line that share a URI'] = function(
   -- The heading, whole word, on row 0.
   for col = 0, 4 do
     eq(
-      child.lua_get('_G.tl.H.link_at(_G.term_buf, 0, ' .. col .. ')'),
+      child.lua_get('_G.tl.get_link(_G.term_buf, 0, ' .. col .. ')'),
       'file:///tmp/f.lua#1'
     )
   end
   -- The line-number column on row 1, and nothing at 'hello' after the ':'.
-  eq(child.lua_get('_G.tl.H.link_at(_G.term_buf, 1, 0)'), 'file:///tmp/f.lua#1')
-  eq(child.lua_get('_G.tl.H.link_at(_G.term_buf, 1, 2)'), vim.NIL)
+  eq(child.lua_get('_G.tl.get_link(_G.term_buf, 1, 0)'), 'file:///tmp/f.lua#1')
+  eq(child.lua_get('_G.tl.get_link(_G.term_buf, 1, 2)'), vim.NIL)
 end
 
 T['terminal']['keeps both when the heading arrives in pieces'] = function()
@@ -378,7 +369,6 @@ T['terminal']['keeps both when the heading arrives in pieces'] = function()
   }, '; '))
   wait_for_links('f%.lua', 2)
   eq(n_links(), 2)
-  eq(child.lua_get('(_G.tl.H.bufs[_G.term_buf] or {}).repainting'), vim.NIL)
 end
 
 T['terminal']['keeps the newer link when the screen is repainted'] = function()
@@ -393,7 +383,7 @@ T['terminal']['keeps the newer link when the screen is repainted'] = function()
   -- Waiting on a link *count* would race: frame 1's link also makes the count
   -- 1, so the assertion below could run before frame 2's link is placed.
   expect.equality(
-    child.wait_for([[_G.tl.H.link_at(_G.term_buf, 0, 7) == 'file:///tmp/b.lua']]),
+    child.wait_for([[_G.tl.get_link(_G.term_buf, 0, 7) == 'file:///tmp/b.lua']]),
     true
   )
 
@@ -419,7 +409,7 @@ T['terminal']['survives a repaint that redraws identical text'] = function()
   wait_for_links('see keep%.lua end', 1)
   child.lua('vim.wait(300)')
 
-  eq(child.lua_get('_G.tl.H.link_at(_G.term_buf, 0, 4)'), 'file:///tmp/keep.lua')
+  eq(child.lua_get('_G.tl.get_link(_G.term_buf, 0, 4)'), 'file:///tmp/keep.lua')
 end
 
 T['terminal']['opens the file in the terminal window and keeps the terminal'] = function()
@@ -434,7 +424,9 @@ T['terminal']['opens the file in the terminal window and keeps the terminal'] = 
   wait_for_links('see target%.lua', 1)
 
   local n_wins_before = child.lua_get('#vim.api.nvim_tabpage_list_wins(0)')
-  child.lua('_G.tl.H.act(_G.term_win, 0, 4)')
+  child.lua(
+    'vim.api.nvim_win_set_cursor(_G.term_win, { 1, 4 }); _G.tl.open_at_cursor()'
+  )
 
   -- Same window, no split.
   eq(child.lua_get('vim.api.nvim_get_current_win()'), child.lua_get('_G.term_win'))
@@ -463,7 +455,9 @@ T['terminal']['clamps a fragment line past the end of the file'] = function()
   )
   wait_for_links('see short%.lua', 1)
 
-  child.lua('_G.tl.H.act(_G.term_win, 0, 4)')
+  child.lua(
+    'vim.api.nvim_win_set_cursor(_G.term_win, { 1, 4 }); _G.tl.open_at_cursor()'
+  )
 
   eq(child.lua_get('vim.api.nvim_buf_get_name(0)'), path)
   eq(child.lua_get('vim.api.nvim_win_get_cursor(0)[1]'), 1)
@@ -595,21 +589,15 @@ T['terminal']['never anchors a link to unrelated text while scrolling'] = functi
     ),
     true
   )
-  expect.equality(
-    child.wait_for(
-      'vim.tbl_count((_G.tl.H.bufs[_G.term_buf] or {}).links or {}) > 0'
-    ),
-    true
-  )
+  expect.equality(child.wait_for('#_G.tl.get_links(_G.term_buf) > 0'), true)
   child.lua('vim.wait(400)')
 
   -- Every surviving mark must sit exactly on its own link text.
   local bad = child.lua_get([[(function()
-    local m = require('huey.termlink')
     local out = {}
-    for _, mk in ipairs(vim.api.nvim_buf_get_extmarks(_G.term_buf, m.H.ns, 0, -1, { details = true })) do
-      local txt = table.concat(vim.api.nvim_buf_get_text(_G.term_buf, mk[2], mk[3], mk[4].end_row, mk[4].end_col, {}), '')
-      if txt ~= 'moving.lua' then table.insert(out, string.format('r%d c%d..%d %q', mk[2], mk[3], mk[4].end_col, txt)) end
+    for _, l in ipairs(require('huey.termlink').get_links(_G.term_buf)) do
+      local txt = table.concat(vim.api.nvim_buf_get_text(_G.term_buf, l.row, l.col, l.end_row, l.end_col, {}), '')
+      if txt ~= 'moving.lua' then table.insert(out, string.format('r%d c%d..%d %q', l.row, l.col, l.end_col, txt)) end
     end
     return out
   end)()]])

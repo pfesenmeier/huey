@@ -247,6 +247,7 @@
 local projects = require('huey.projects')
 local agents = require('huey.agents')
 local edits = require('huey.edits')
+local census = require('huey.census')
 local status = require('huey.status')
 
 local HueyExplorer = {}
@@ -260,18 +261,9 @@ H.id_ns = vim.api.nvim_create_namespace('HueyExplorerIds')
 
 -- Data ------------------------------------------------------------------------
 
---- What the panes show, read once per refresh rather than once per line.
---- `running` holds the labels (see |HueyProjects.label()|) of the servers
---- that answered the last read, `running_projects` their project names.
---- Agents are indexed by their server's label and by project. `current` is
---- the label of the workspace this nvim is in.
---- @class huey.ExplorerModel
---- @field agents huey.Agent[]
---- @field by_label table<string, huey.Agent[]>
---- @field by_project table<string, huey.Agent[]>
---- @field running table<string, true>
---- @field running_projects table<string, true>
---- @field current { name: string, index: integer, label: string }?
+--- What the panes show: the census of the last read (see `huey.census`),
+--- nil while the explorer is closed.
+--- @type huey.Census?
 H.model = nil
 
 --- A floating pane. `rows` is what each line stood for when the pane was last
@@ -303,14 +295,8 @@ H.levels = { 'projects', 'workspaces', 'agents' }
 --- when the explorer closes.
 H.kept = { workspaces = {}, agents = {} }
 
---- The timer that re-reads the agents while the explorer is open.
-H.timer = nil
-
---- True while the timer's read is waiting on the servers, so a slow one never
---- stacks up reads. Each read bumps `H.reads`, so a background read that a
---- newer one overtook is dropped.
-H.reading = false
-H.reads = 0
+--- Stops the census re-reading for the explorer, while it is open.
+H.unwatch = nil
 
 local refresh_ms = 1000
 
@@ -334,59 +320,9 @@ end
 
 -- Model -----------------------------------------------------------------------
 
---- The servers to look for agents in: those of |huey.projects|, which name
---- the project and workspace each agent is in, whatever `servers` of
---- |HueyAgents.config| says. Not probed: the read itself says which answer.
---- @return { project: string, workspace: string, addr: string, label: string }[]
-H.servers = function() return projects.servers({ probe = false }) end
-
---- Builds `H.model` from a read of `servers`.
---- @param list huey.Agent[]
---- @param answered table<string, true>? addresses that answered
-H.set_model = function(servers, list, answered)
-  answered = answered or {}
-  local m = {
-    agents = list,
-    by_label = {},
-    by_project = {},
-    running = {},
-    running_projects = {},
-  }
-  for _, s in ipairs(servers) do
-    if answered[s.addr] then
-      m.running[s.label] = true
-      m.running_projects[s.project] = true
-    end
-  end
-  for _, g in ipairs(list) do
-    local label = g.server.label or g.server.addr
-    m.by_label[label] = m.by_label[label] or {}
-    table.insert(m.by_label[label], g)
-    if g.server.project then
-      m.by_project[g.server.project] = m.by_project[g.server.project] or {}
-      table.insert(m.by_project[g.server.project], g)
-    end
-  end
-  local current = projects.current()
-  if current then
-    m.current = {
-      name = current.name,
-      index = current.index,
-      label = projects.label(current.name, current.workspace),
-    }
-  end
-  H.model = m
-  H.status_count = #list
-end
-
 --- Re-reads every agent from the servers, waiting for them. For what you just
---- did; the timer reads in the background (`H.refresh()`).
-H.fetch = function()
-  H.reads = H.reads + 1
-  local servers = H.servers()
-  local list, answered = agents.list(nil, servers)
-  H.set_model(servers, list or {}, answered)
-end
+--- did; the census re-reads in the background too (`H.on_read()`).
+H.fetch = function() H.model = census.read() end
 
 --- Agents of `project` from the last read, only those in `workspace` when
 --- given, or of every project when `project` is nil.
@@ -394,10 +330,7 @@ end
 --- @param workspace string?
 --- @return huey.Agent[]
 H.agents_in = function(project, workspace)
-  local m = H.model
-  if not project then return m.agents end
-  if not workspace then return m.by_project[project] or {} end
-  return m.by_label[projects.label(project, workspace)] or {}
+  return census.agents_in(H.model, project, workspace)
 end
 
 --- Place of the current project in `projects.list()`, or nil outside one.
@@ -507,11 +440,8 @@ H.close = function()
     end
   end
   H.kept = { workspaces = {}, agents = {} }
-  if H.timer and not H.timer:is_closing() then
-    H.timer:stop()
-    H.timer:close()
-  end
-  H.timer, H.model = nil, nil
+  if H.unwatch then H.unwatch() end
+  H.unwatch, H.model = nil, nil
   pcall(vim.api.nvim_del_augroup_by_name, 'HueyExplorerLayout')
 end
 
@@ -1375,22 +1305,13 @@ end
 
 -- Refresh --------------------------------------------------------------------
 
---- Re-reads the agents in the background and redraws once every server has
---- answered or given up. Closes the explorer when its project pane is gone.
-H.refresh = function()
+--- Takes a census the background read made, and redraws from it. Closes
+--- the explorer when its project pane is gone.
+--- @param c huey.Census
+H.on_read = function(c)
   if not H.win_of('projects') then return H.close() end
-  if H.reading then return end
-  H.reading = true
-  H.reads = H.reads + 1
-  local read = H.reads
-  local servers = H.servers()
-  agents.list(function(list, answered)
-    H.reading = false
-    -- closed meanwhile, or overtaken by a newer read
-    if read ~= H.reads or not H.win_of('projects') then return end
-    H.set_model(servers, list, answered)
-    H.redraw()
-  end, servers)
+  H.model = c
+  H.redraw()
 end
 
 --- Redraws every pane from the agents last read. Waits while a pane is being
@@ -1453,8 +1374,7 @@ HueyExplorer.open = function()
     callback = H.layout,
   })
 
-  H.timer = assert(vim.uv.new_timer())
-  H.timer:start(refresh_ms, refresh_ms, vim.schedule_wrap(H.refresh))
+  H.unwatch = census.watch(refresh_ms, H.on_read)
 end
 
 --- Opens the explorer on the agents of every project, with the project pane
@@ -1487,27 +1407,18 @@ HueyExplorer.open_workspaces = function()
   end
 end
 
---- Agent count shown by `HueyExplorer.statusline()`, and the timer that re-reads
---- it. The explorer also updates the count while it is open.
-H.status_count = 0
-H.status_timer = nil
+--- Agent count `HueyExplorer.statusline()` last showed, and whether it
+--- watches the census, which it reads every few seconds. It shares the
+--- explorer's reads while that is open.
+H.status_shown = 0
+H.status_watching = false
 
 local status_refresh_ms = 5000
 
--- Async so a hung or slow server never freezes the editor; skips a round
--- while the previous one is still waiting on answers.
-H.status_fetching = false
-
-H.status_fetch = function()
-  if H.status_fetching then return end
-  H.status_fetching = true
-  agents.list(function(list)
-    H.status_fetching = false
-    local n = #list
-    if n == H.status_count then return end
-    H.status_count = n
-    vim.cmd.redrawstatus({ bang = true })
-  end, H.servers())
+-- Redraws the statusline when the count changed
+H.status_on_read = function(c)
+  if #c.agents == H.status_shown then return end
+  vim.cmd.redrawstatus({ bang = true })
 end
 
 --- Statusline section: an icon and the number of agents in every running
@@ -1515,12 +1426,14 @@ end
 --- background every few seconds, so this is cheap to call on every redraw.
 --- @return string
 HueyExplorer.statusline = function()
-  if not H.status_timer then
-    H.status_timer = assert(vim.uv.new_timer())
-    H.status_timer:start(0, status_refresh_ms, vim.schedule_wrap(H.status_fetch))
+  if not H.status_watching then
+    H.status_watching = true
+    census.watch(status_refresh_ms, H.status_on_read, true)
   end
-  if H.status_count == 0 then return '' end
-  return '󰚩 ' .. H.status_count
+  local c = census.last()
+  H.status_shown = c and #c.agents or 0
+  if H.status_shown == 0 then return '' end
+  return '󰚩 ' .. H.status_shown
 end
 
 --- Module setup
