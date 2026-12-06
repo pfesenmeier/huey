@@ -202,6 +202,56 @@ T['H.on_lines_change()']['ignores row 0 written again while it is the only row']
   eq(H.repainting[777], nil)
 end
 
+T['H.flush()'] = new_set()
+
+T['H.flush()']['a repainter’s newer link replaces an older mark of its URI'] = function()
+  -- A sync that lands mid-frame shows the next frame's filler where an older
+  -- link was queued, so that link is placed on filler. The next frame places
+  -- the link where it really is, which must take the stale mark away.
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(
+    buf,
+    0,
+    -1,
+    false,
+    { 'FILLER-ROW-XXX', 'see moving.lua tail' }
+  )
+  H.repainting[buf] = true
+  local uri = 'file:///tmp/moving.lua'
+  H.ready[buf] = { { uri = uri, row = 0, col = 4, end_row = 0, end_col = 14 } }
+  H.flush(buf)
+  eq(
+    vim.tbl_map(function(l) return l.text end, vim.tbl_values(H.links[buf])),
+    { 'ER-ROW-XXX' }
+  )
+
+  H.ready[buf] = { { uri = uri, row = 1, col = 4, end_row = 1, end_col = 14 } }
+  H.flush(buf)
+  eq(
+    vim.tbl_map(function(l) return l.text end, vim.tbl_values(H.links[buf])),
+    { 'moving.lua' }
+  )
+  eq(#vim.api.nvim_buf_get_extmarks(buf, H.ns, 0, -1, {}), 1)
+
+  H.repainting[buf], H.links[buf] = nil, nil
+  vim.api.nvim_buf_delete(buf, { force = true })
+end
+
+T['H.flush()']['keeps both same-URI links of a sequential producer'] = function()
+  -- rg's heading and match line share a URI; without a repaint both stay.
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'f.lua', '1:hello' })
+  local uri = 'file:///tmp/f.lua#1'
+  H.ready[buf] = { { uri = uri, row = 0, col = 0, end_row = 0, end_col = 5 } }
+  H.flush(buf)
+  H.ready[buf] = { { uri = uri, row = 1, col = 0, end_row = 1, end_col = 1 } }
+  H.flush(buf)
+  eq(vim.tbl_count(H.links[buf]), 2)
+
+  H.links[buf] = nil
+  vim.api.nvim_buf_delete(buf, { force = true })
+end
+
 -- Terminal behaviour needs a real job, a real screen and real extmarks.
 T['terminal'] =
   new_set({ hooks = { pre_case = child.setup, post_once = child.stop } })

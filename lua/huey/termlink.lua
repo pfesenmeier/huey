@@ -341,6 +341,16 @@ H.flush = function(buf)
     local ecol = end_line and H.cell_to_byte(end_line, link.end_col)
 
     if scol and ecol then
+      -- A repainter re-emits its links every frame, so a mark an earlier
+      -- frame left for this URI is out of date now, and may sit on other
+      -- text: a sync can land mid-frame, after the next frame has overwritten
+      -- the row an older link was queued for.
+      if H.repainting[buf] then
+        for id, old in pairs(H.links[buf] or {}) do
+          if old.uri == link.uri then H.forget(buf, id) end
+        end
+      end
+
       -- A redrawn frame re-emits the same link at the same spot; without this
       -- every repaint would leave another mark behind.
       for _, old in

@@ -23,6 +23,10 @@
 - Output whose first line arrives in pieces, as a macOS pty may deliver it,
   no longer counts as a repaint. It did, and from then on links sharing a
   URI were merged: rg's file heading lost its link to the match line below.
+- In a terminal that repaints, as Claude Code's does, a link from an older
+  frame could stay on whatever text later took its place, so a click there
+  opened that link's file. A newer frame's link now replaces every older
+  mark of its URI.
 
 ### huey.projects
 
