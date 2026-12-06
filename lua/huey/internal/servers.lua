@@ -8,7 +8,7 @@
 -- user's alone (see `pool.trusted()`), so no caller can forget to; and
 -- `pool.stop()` refuses to discard unsaved changes unless forced, so no caller
 -- can forget that either.
-local rpc = require('huey.rpc')
+local rpc = require('huey.internal.rpc')
 
 local Servers = {}
 local H = {}

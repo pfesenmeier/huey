@@ -57,8 +57,8 @@
 --- - Not supported on Windows, where agent statuses can't reach nvim.
 ---@tag HueyAgents
 
-local rpc = require('huey.rpc')
-local Status = require('huey.status')
+local rpc = require('huey.internal.rpc')
+local Status = require('huey.internal.status')
 
 local HueyAgents = {}
 local H = {}

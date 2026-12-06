@@ -1390,7 +1390,7 @@ end
 
 -- The read is async: let its answer arrive
 local refresh = function()
-  child.lua('require("huey.census").poll()')
+  child.lua('require("huey.internal.census").poll()')
   child.poke_eventloop()
 end
 
@@ -1668,7 +1668,7 @@ T['workspace with agent']['the new agents count on the workspace line'] = functi
   eq(
     vim.tbl_contains(
       tally,
-      '  ' .. child.lua_get([[require('huey.status').icon('idle')]]) .. '1'
+      '  ' .. child.lua_get([[require('huey.internal.status').icon('idle')]]) .. '1'
     ),
     true
   )
@@ -1790,7 +1790,7 @@ T['statusline()']['shares the reads of the open explorer'] = function()
   open()
   child.lua('_G.agents = { alpha = { ... } }', { working, idle })
   -- the explorer reads for what you just did; the statusline sees it
-  child.lua('require("huey.census").read()')
+  child.lua('require("huey.internal.census").read()')
   eq(child.lua_get('_G.explorer.statusline()'), '󰚩 2')
 end
 

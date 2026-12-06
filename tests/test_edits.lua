@@ -1,9 +1,10 @@
--- 'huey.edits' on its own: matching a pane's lines to its rows, and what the
--- edits to each kind of pane mean. Pure, so it runs in the test process with
--- no child nvim. 'tests/test_explorer.lua' covers editing real panes.
+-- 'huey.internal.edits' on its own: matching a pane's lines to its rows, and
+-- what the edits to each kind of pane mean. Pure, so it runs in the test
+-- process with no child nvim. 'tests/test_explorer.lua' covers editing real
+-- panes.
 local helpers = dofile('tests/helpers.lua')
 
-local edits = require('huey.edits')
+local edits = require('huey.internal.edits')
 local eq = helpers.expect.equality
 local new_set = MiniTest.new_set
 
